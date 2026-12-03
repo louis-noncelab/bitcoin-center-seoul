@@ -145,6 +145,7 @@ test("event booking is available directly from bilingual home, schedule and deta
     const passwordHash = await createPasswordHash(password);
     const today = seoulDate();
     const bookingUrl = "https://www.saturdayblock.com/events/rendered-booking?session=fixture&source=homepage#reserve";
+    const todayUrl = "https://www.saturdayblock.com/events/rendered-today?session=fixture#reserve";
     const pastUrl = "https://saturdayblock.com/events/rendered-past?session=fixture#archive";
     const imageName = visualReview ? "booking-cover.webp" : "booking-cover.png";
     const imagePath = `/images/uploads/${imageName}`;
@@ -170,40 +171,44 @@ test("event booking is available directly from bilingual home, schedule and deta
     const cookie = login.response.headers.get("set-cookie")?.split(";", 1)[0];
     assert.ok(cookie?.startsWith("bcs_admin_session="), "Admin login did not set a session cookie");
     const baseInput = {
-      slug: "booking-today", tags: [], title: "오늘 예약 행사", titleEn: "Today booking event",
-      date: today, time: "19:00", venueType: "external", location: "테스트 장소", locationEn: "Fixture venue",
+      slug: "booking-upcoming", tags: [], title: "내일 예약 행사", titleEn: "Upcoming booking event",
+      date: relativeDate(today, 1), time: "19:00", venueType: "external", location: "테스트 장소", locationEn: "Fixture venue",
       description: "예약 상세 본문 검증 문구", descriptionEn: "Booking detail body verification marker",
       image: imagePath, images: [imagePath], link: bookingUrl,
     };
-    const fixtures = [
-      baseInput,
-      { ...baseInput, slug: "booking-without-link", title: "링크 없는 행사", titleEn: "Event without booking link", date: relativeDate(today, 1), image: "", images: [], link: "" },
+    const closedFixtures = [
+      { ...baseInput, slug: "booking-without-link", title: "링크 없는 행사", titleEn: "Event without booking link", image: "", images: [], link: "" },
+      { ...baseInput, slug: "booking-today", title: "오늘 시작 행사", titleEn: "Event starting today", date: today, image: "", images: [], link: todayUrl },
       { ...baseInput, slug: "booking-past", title: "지난 예약 행사", titleEn: "Past booking event", date: relativeDate(today, -1), image: "", images: [], link: pastUrl },
     ];
-    let todayEvent;
+    const fixtures = [baseInput, ...closedFixtures];
+    let upcomingEvent;
     for (const fixture of fixtures) {
       const created = await jsonRequest(origin, "/api/admin/events", cookie, {
         method: "POST", headers: { origin }, body: JSON.stringify(fixture),
       });
-      if (fixture === baseInput) todayEvent = created.data;
+      if (fixture === baseInput) upcomingEvent = created.data;
     }
 
     for (const locale of ["ko", "en"]) {
       const home = await rendered(origin, `/${locale}`);
       const homeBooking = bookingAnchors(home);
-      assert.equal(homeBooking.length, 2, `${locale} home needs direct booking in the carousel and today's calendar`);
+      assert.equal(homeBooking.length, 1, `${locale} home offers booking only before the event day begins`);
       homeBooking.forEach((anchor) => assertBooking(anchor, bookingUrl, locale));
-      for (const className of ["home-upcoming", "home-event-calendar"]) {
-        const content = section(home, className);
-        assert.equal(bookingAnchors(content).length, 1, `${className} needs one booking link`);
-        assert.ok(anchors(content).some(({ attributes }) => attributes.href === `/${locale}/programs/${baseInput.slug}`), `${className} must keep the event detail link`);
+      const upcoming = section(home, "home-upcoming");
+      assert.equal(bookingAnchors(upcoming).length, 1, "home-upcoming needs one booking link");
+      for (const slug of [baseInput.slug, "booking-today"]) {
+        assert.ok(anchors(upcoming).some(({ attributes }) => attributes.href === `/${locale}/programs/${slug}`), `home-upcoming must keep the ${slug} detail link`);
       }
+      const calendar = section(home, "home-event-calendar");
+      assert.equal(bookingAnchors(calendar).length, 0, "Today's calendar must not offer booking once the event day has begun");
+      assert.ok(anchors(calendar).some(({ attributes }) => attributes.href === `/${locale}/programs/booking-today`), "home-event-calendar must keep today's detail link");
       assert.ok(anchors(home).some(({ attributes }) => attributes.href === `/${locale}/programs/booking-without-link`), "An event without a booking URL must keep its detail link");
       assertNoNestedAnchors(home, `/${locale}`);
 
       const programs = await rendered(origin, `/${locale}/programs`);
       const programBooking = bookingAnchors(programs);
-      assert.equal(programBooking.length, 1, "Only the upcoming event with a URL gets a booking link");
+      assert.equal(programBooking.length, 1, "Only the event whose day has not begun gets a booking link");
       assertBooking(programBooking[0], bookingUrl, locale);
       for (const fixture of fixtures) {
         assert.ok(anchors(programs).some(({ attributes }) => attributes.href === `/${locale}/programs/${fixture.slug}`), `Missing detail link for ${fixture.slug}`);
@@ -216,31 +221,32 @@ test("event booking is available directly from bilingual home, schedule and deta
       const detailBooking = bookingAnchors(detailArticle);
       assert.equal(detailBooking.length, 1, "The upcoming detail page needs one prominent booking action");
       assertBooking(detailBooking[0], bookingUrl, locale);
-      const galleryIndex = detailArticle.indexOf('class="photo-gallery"');
+      const galleryIndex = detailArticle.search(/class="photo-gallery[\s"]/);
       const bodyIndex = detailArticle.indexOf(locale === "ko" ? baseInput.description : baseInput.descriptionEn);
       assert.ok(galleryIndex > detailBooking[0].index, "Booking must precede the image gallery");
       assert.ok(bodyIndex > detailBooking[0].index, "Booking must precede the long description");
       assertNoNestedAnchors(detail, `/${locale}/programs/${baseInput.slug}`);
 
-      for (const fixture of fixtures.slice(1)) {
+      for (const fixture of closedFixtures) {
         const pathname = `/${locale}/programs/${fixture.slug}`;
         const html = await rendered(origin, pathname);
         assert.equal(bookingAnchors(html).length, 0, `${fixture.slug} must not offer a reservation action`);
+        if (fixture.link) assert.ok(!anchors(html).some(({ attributes }) => attributes.href === fixture.link), `${fixture.slug} must not link to its closed registration URL`);
         assert.ok(html.includes(locale === "ko" ? fixture.description : fixture.descriptionEn), `${fixture.slug} must remain readable`);
         assertNoNestedAnchors(html, pathname);
       }
     }
 
     const genericUrl = "https://saturdayblock.com.example.test/events/fixture?source=calendar&ticket=1#reserve";
-    assert.ok(todayEvent);
-    const savedInput = { ...baseInput, image: todayEvent.image, images: todayEvent.images };
-    const genericEvent = (await jsonRequest(origin, `/api/admin/events/${todayEvent.id}`, cookie, {
+    assert.ok(upcomingEvent);
+    const savedInput = { ...baseInput, image: upcomingEvent.image, images: upcomingEvent.images };
+    const genericEvent = (await jsonRequest(origin, `/api/admin/events/${upcomingEvent.id}`, cookie, {
       method: "PUT",
-      headers: { origin, "if-match": `"${todayEvent.revision}"` },
+      headers: { origin, "if-match": `"${upcomingEvent.revision}"` },
       body: JSON.stringify({ ...savedInput, link: genericUrl }),
     })).data;
     for (const locale of ["ko", "en"]) {
-      for (const [pathname, expected] of [[`/${locale}`, 2], [`/${locale}/programs`, 1], [`/${locale}/programs/${baseInput.slug}`, 1]]) {
+      for (const [pathname, expected] of [[`/${locale}`, 1], [`/${locale}/programs`, 1], [`/${locale}/programs/${baseInput.slug}`, 1]]) {
         const html = await rendered(origin, pathname);
         const links = bookingAnchors(html);
         assert.equal(links.length, expected, `${pathname} must retain booking for other HTTP providers`);
@@ -250,7 +256,7 @@ test("event booking is available directly from bilingual home, schedule and deta
     assert.equal(serverErrors, "", `Standalone server wrote to stderr: ${serverErrors}`);
 
     if (visualReview) {
-      await jsonRequest(origin, `/api/admin/events/${todayEvent.id}`, cookie, {
+      await jsonRequest(origin, `/api/admin/events/${upcomingEvent.id}`, cookie, {
         method: "PUT",
         headers: { origin, "if-match": `"${genericEvent.revision}"` },
         body: JSON.stringify(savedInput),

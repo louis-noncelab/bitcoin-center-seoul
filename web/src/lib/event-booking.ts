@@ -11,10 +11,13 @@ function bookingUrl(link: string): URL | undefined {
   }
 }
 
+// Registration for every channel closes at Seoul midnight when the event day begins.
+export function beforeEventDay(date: string, today: string): boolean {
+  return isCalendarDate(date) && isCalendarDate(today) && date.trim().replaceAll(".", "-") > today.trim().replaceAll(".", "-");
+}
+
 export function eventBookingHref(link: string, date: string, today: string, registrationClosed = false): string | undefined {
-  if (registrationClosed) return undefined;
-  if (!isCalendarDate(date) || !isCalendarDate(today)) return undefined;
-  if (date.trim().replaceAll(".", "-") < today.trim().replaceAll(".", "-")) return undefined;
+  if (registrationClosed || !beforeEventDay(date, today)) return undefined;
   return bookingUrl(link) ? link.trim() : undefined;
 }
 

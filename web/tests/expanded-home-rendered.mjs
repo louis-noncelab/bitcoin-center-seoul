@@ -231,7 +231,7 @@ test(
       const populated = await html("/ko");
       assert.match(populated, /다가오는 행사/);
       assert.match(populated, /href="\/ko\/programs\/expanded-home-event"/);
-      assert.match(populated, /event-booking-link upcoming-booking/);
+      assert.doesNotMatch(populated, /event-booking-link/, "Registration closes when the event day begins");
       for (const locale of ["ko", "en"]) {
         const home = await html(`/${locale}`);
         const card = home.match(

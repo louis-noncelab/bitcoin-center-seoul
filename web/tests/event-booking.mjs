@@ -3,28 +3,30 @@ import { test } from "node:test";
 import { eventBookingHref, isSaturdayBlockUrl } from "../src/lib/event-booking.ts";
 
 const today = "2026-09-20";
+const tomorrow = "2026-09-21";
 const bookingUrl = "https://saturdayblock.com/events/meetup?ticket=early&source=center#reserve";
 
-test("booking keeps the event-specific URL for today and future Seoul dates", () => {
-  for (const date of [today, "2026-09-21", "2027-01-01", "2026.09.20", " 2026.09.21 "]) {
+test("booking keeps the event-specific URL for future Seoul dates", () => {
+  for (const date of [tomorrow, "2027-01-01", "2026.09.21", " 2026.09.21 "]) {
     assert.equal(eventBookingHref(bookingUrl, date, today), bookingUrl, date);
   }
-  assert.equal(eventBookingHref(`  ${bookingUrl}  `, today, today), bookingUrl);
+  assert.equal(eventBookingHref(`  ${bookingUrl}  `, tomorrow, today), bookingUrl);
   const httpUrl = "http://tickets.example.test/event/123?slot=2&code=abc#checkout";
-  assert.equal(eventBookingHref(httpUrl, today, today), httpUrl);
+  assert.equal(eventBookingHref(httpUrl, tomorrow, today), httpUrl);
 });
 
 test("booking hides empty, relative, malformed and unsafe destinations", () => {
   for (const link of ["", "   ", "/events/meetup", "//saturdayblock.com/events/meetup", "not a URL", "https://", "https://[invalid", "javascript:alert(1)", "data:text/html,fixture", "mailto:booking@example.test", "ftp://example.test/event"]) {
-    assert.equal(eventBookingHref(link, today, today), undefined, link);
+    assert.equal(eventBookingHref(link, tomorrow, today), undefined, link);
   }
 });
 
-test("booking ends on the supplied Seoul date boundary", () => {
-  assert.equal(eventBookingHref(bookingUrl, "2026-09-19", today), undefined);
-  assert.equal(eventBookingHref(bookingUrl, "2026.09.19", today), undefined);
-  assert.equal(eventBookingHref(bookingUrl, "2026-09-20", "2026-09-21"), undefined);
+test("booking closes at Seoul midnight when the event day begins", () => {
   assert.equal(eventBookingHref(bookingUrl, "2026-09-20", "2026-09-19"), bookingUrl);
+  for (const date of [today, "2026.09.20", " 2026-09-20 ", "2026-09-19", "2026.09.19"]) {
+    assert.equal(eventBookingHref(bookingUrl, date, today), undefined, date);
+  }
+  assert.equal(eventBookingHref(bookingUrl, "2026-09-20", "2026-09-21"), undefined);
 });
 
 test("booking requires real calendar dates", () => {
@@ -44,6 +46,6 @@ test("SatB branding uses only the exact provider hostname", () => {
 });
 
 test("manual closure suppresses participation while preserving the configured URL for reopening", () => {
-  assert.equal(eventBookingHref(bookingUrl, today, today, true), undefined);
-  assert.equal(eventBookingHref(bookingUrl, today, today, false), bookingUrl);
+  assert.equal(eventBookingHref(bookingUrl, tomorrow, today, true), undefined);
+  assert.equal(eventBookingHref(bookingUrl, tomorrow, today, false), bookingUrl);
 });

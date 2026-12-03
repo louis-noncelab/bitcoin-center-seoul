@@ -277,12 +277,12 @@ for (const change of ["close", "external", "delete"]) test(`${change} atomically
   assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).published, false);
 });
 
-for (const action of ["quote", "order"]) test(`Seoul midnight stops ${action} even when the stored ticket remains published`, async (context) => {
-  // Given: an available ticket just before the event's Seoul date ends.
+for (const action of ["quote", "order"]) test(`Seoul midnight starting the event day stops ${action} even when the stored ticket remains published`, async (context) => {
+  // Given: an available ticket at 23:59:59.999 Seoul time on the night before the 2099-10-01 event.
   const { variant, product } = await fixture();
-  context.mock.timers.enable({ apis: ["Date"], now: Date.parse("2099-10-01T14:59:59.999Z") });
+  context.mock.timers.enable({ apis: ["Date"], now: Date.parse("2099-09-30T14:59:59.999Z") });
   const quote = await quoteFor(variant);
-  // When: time alone crosses the cutoff, with no administrator edit or cron job.
+  // When: time alone reaches 00:00 on the event day, with no administrator edit or cron job.
   context.mock.timers.tick(1);
   // Then: both new quotes and existing quotes fail closed at purchase time.
   assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).published, true);

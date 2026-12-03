@@ -8,6 +8,22 @@
 - [로컬 검증](web/README.md): 실행 방법과 검사 명령입니다.
 - [PM2 템플릿](web/deploy/ecosystem.config.cjs), [nginx 템플릿](web/deploy/nginx.conf.example): 호스트명, 인증서, Node 실행 경로, 데이터 경로를 실제 서버에 맞춰 검토해야 합니다.
 
+## 디스크와 릴리스 보존
+
+2026-11-27 운영 서버의 루트 디스크(15GB)가 정리하지 않은 릴리스 33개(5.2GB) 때문에 가득 찼습니다. PostgreSQL이 새 연결을 열지 못했고, 웹은 로그를 쓰지 못해 종료된 뒤 재시작 한도에 걸려 11/30부터 약 3일간 502를 냈습니다. 10/19 스테이징 로그에 이미 97%가 찍혀 있었지만 알림이 없었습니다. 그래서 아래 설정을 운영 서버의 기준으로 둡니다.
+
+- [host-guard.sh](web/deploy/host-guard.sh)를 `/usr/local/sbin/bcs-host-guard`로 설치해 매시간 실행합니다. `current`, systemd unit이 가리키는 릴리스, 그 밖의 최신 릴리스 2개만 남기고, 루트 사용량이 80% 이상이거나 공개 페이지가 200을 반환하지 않으면 `/etc/bitcoin-center-seoul/alert-webhook.url`(root 전용, URL 한 줄)의 웹훅으로 알립니다. 파일이 없으면 syslog에만 남깁니다.
+- 웹 unit은 재시작 한도 없이 최대 60초 간격으로 재시작을 계속해, 원인이 해소되면 스스로 복구됩니다. journald는 200MB로 제한합니다.
+- 스테이징 전에 `df -h /`를 확인하고, 사용량이 80% 이상이면 공간부터 확보합니다.
+
+```bash
+sudo install -m 755 web/deploy/host-guard.sh /usr/local/sbin/bcs-host-guard
+printf 'MAILTO=""\n17 * * * * root /usr/local/sbin/bcs-host-guard >/dev/null 2>&1\n' | sudo tee /etc/cron.d/bcs-host-guard
+printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestartSteps=5\nRestartMaxDelaySec=60\n' | sudo tee /etc/systemd/system/bitcoin-center-seoul-web.service.d/restart.conf
+sudo install -d /etc/systemd/journald.conf.d && printf '[Journal]\nSystemMaxUse=200M\n' | sudo tee /etc/systemd/journald.conf.d/bcs.conf
+sudo systemctl daemon-reload && sudo systemctl restart systemd-journald
+```
+
 ## Node.js 보안 패치
 
 2026-10-22 확인 기준으로 24.x의 최신 공식 보안 릴리스는 [24.22.1](https://nodejs.org/en/blog/release/v24.22.1)입니다. `web/.nvmrc`는 이 버전을 고정하고 `web/package.json`과 잠금 파일의 `engines`는 `>=24.22.1 <25`를 요구합니다. nvm은 셸의 실행 파일을 선택하며 `engines`는 설치 시 요구사항이므로, 이 설정을 바꾸는 것만으로 이미 실행 중인 서비스가 업데이트되지는 않습니다. 저장소에 Dockerfile/Compose나 활성 CI는 없고 GitHub Actions는 계속 비활성 상태입니다.
