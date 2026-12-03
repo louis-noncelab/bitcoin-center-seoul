@@ -18,7 +18,7 @@ test("admin can close and reopen participation without losing the link or bypass
   const slug = `registration-${randomUUID()}`;
   const title = `[검토] 참여 마감 ${slug}`;
   const link = "https://pay.zaprite.com/local-registration-test?ticket=early#checkout";
-  const input = { slug, title, titleEn: "Registration review", date: new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date()), time: "00:01", venueType: "center", location: "", locationEn: "", description: "참여 설정 검토", descriptionEn: "Registration test", link, image: "", images: [], tags: [] };
+  const input = { slug, title, titleEn: "Registration review", date: new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date(Date.now() + 86_400_000)), time: "00:01", venueType: "center", location: "", locationEn: "", description: "참여 설정 검토", descriptionEn: "Registration test", link, image: "", images: [], tags: [] };
   const created = await admin.post("/api/admin/events", { data: input });
   expect(created.ok()).toBeTruthy();
   const event = eventRecordSchema.parse((await created.json()).data);

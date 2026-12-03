@@ -8,7 +8,6 @@ import { MarkdownContent } from "@/components/site/markdown-content";
 import { ContentTags } from "@/components/site/content-tags";
 import { EventsCalendar } from "@/components/site/events-calendar";
 import { EventBookingLink } from "@/components/site/event-booking-link";
-import { eventBookingHref } from "@/lib/event-booking";
 import { eventListLocation, eventTimeZoneLabel } from "@/lib/event-location";
 import { seoulDate } from "@/lib/center-status";
 import type { Locale } from "@/i18n/routing";
@@ -158,7 +157,6 @@ export function HighlightsCatalog({ highlights, locale, preview = false }: { rea
 
 export function EventDetail({ event, locale, today = seoulDate(), paymentHref }: { readonly event: EventRecord; readonly locale: Locale; readonly today?: string; readonly paymentHref?: string | undefined }) {
   const title = text(locale, event.title, event.titleEn);
-  const link = externalHref(event.link);
   return (
     <article className="event-detail">
       <EventMeta event={event} locale={locale} />
@@ -166,7 +164,6 @@ export function EventDetail({ event, locale, today = seoulDate(), paymentHref }:
       <PhotoGallery images={galleryImages(event)} title={title} locale={locale} portrait />
       <ContentTags tags={event.tags} locale={locale} />
       <MarkdownContent lang={locale === "en" && !event.descriptionEn ? "ko" : locale}>{text(locale, event.description, event.descriptionEn)}</MarkdownContent>
-      {link && !event.registrationClosed && !eventBookingHref(link, event.date, today) && <a href={link} target="_blank" rel="noopener noreferrer" className="source-link">{locale === "ko" ? "행사 링크 보기" : "View event link"}<ArrowUpRight className="icon" aria-hidden="true" /><span className="sr-only">{locale === "ko" ? " (새 창)" : " (new window)"}</span></a>}
     </article>
   );
 }

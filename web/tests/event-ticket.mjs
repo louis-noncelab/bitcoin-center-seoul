@@ -38,6 +38,16 @@ test("satoshi-priced center event accepts registration without a KRW price", () 
   assert.equal(eventAcceptsTickets({ ...priced, registrationClosed: false }), true);
 });
 
+test("registration closes at Seoul midnight when the event day begins", () => {
+  // Given: a bookable center meetup on 2099-10-01 in Seoul (UTC+9).
+  const meetup = { ...event, date: "2099-10-01", externalPayment: false, ticketPriceKrw: "0", ticketPriceSats: "", registrationClosed: false };
+  // When / Then: open until 23:59:59.999 the night before, closed from 00:00 on the day, mid-meetup and afterwards.
+  assert.equal(eventAcceptsTickets(meetup, new Date("2099-09-30T14:59:59.999Z")), true);
+  assert.equal(eventAcceptsTickets(meetup, new Date("2099-09-30T15:00:00.000Z")), false);
+  assert.equal(eventAcceptsTickets(meetup, new Date("2099-10-01T04:52:00.000Z")), false);
+  assert.equal(eventAcceptsTickets(meetup, new Date("2099-10-02T00:00:00.000Z")), false);
+});
+
 test("one event cannot store KRW and satoshi prices together", () => {
   // Given: an event with both amounts filled.
   const mixed = { ...event, ticketPriceKrw: "1500", ticketPriceSats: "21000" };
