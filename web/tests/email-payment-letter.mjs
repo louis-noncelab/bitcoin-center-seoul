@@ -25,7 +25,7 @@ for (const [name, order, joins, ko, en] of [
     // Given a paid order with a specific way to receive it.
     for (const [locale, expected] of [["ko", ko], ["en", en]]) {
       // When the customer letter is built.
-      const letter = buildPaymentLetter(locale, "order.paid", order, `https://example.invalid/${locale}/orders/confirm/confirmation`, "SATS", "https://example.invalid", joins);
+      const letter = buildPaymentLetter(locale, order, `https://example.invalid/${locale}/orders/confirm/confirmation`, "SATS", "https://example.invalid", joins);
       // Then its plain and HTML copies give matching instructions without an unconditional center visit.
       assert.match(letter.text, expected);
       assert.match(letter.html, expected);

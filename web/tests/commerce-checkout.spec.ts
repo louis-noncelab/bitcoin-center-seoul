@@ -121,12 +121,18 @@ test("shipping fields reset after changing to pickup and back", async ({ page })
 
 test("payment return uses the authorized order and offers sandbox checkout without a redirect loop", async ({ page }) => {
   // Given an authorized sandbox payment and an untrusted order query.
-  await page.route("**/api/payments/payment-one/status", (route) => route.fulfill({ json: { data: { id: "payment-one", orderId: "trusted-order", provider: "ZAPRITE", mode: "SANDBOX", status: "PENDING", amountSats: "100", currency: "BTC", expiresAt: "2030-01-01T00:00:00Z", checkoutUrl: "https://pay.zaprite.com/test-checkout", paymentRequest: null, review: false, creationUnknown: false, reviewReason: null } } }));
+  await page.route("**/api/payments/payment-one/status", (route) => route.fulfill({ json: { data: { id: "payment-one", orderId: "trusted-order", provider: "ZAPRITE", mode: "SANDBOX", status: "PENDING", amountSats: "100", currency: "BTC", expiresAt: "2030-01-01T00:00:00Z", checkoutUrl: "https://pay.zaprite.com/test-checkout#test-private-token", paymentRequest: null, review: false, creationUnknown: false, reviewReason: null } } }));
   // When returning from the provider to the English payment page.
   await page.goto("/en/payments/payment-one?order=untrusted-order");
   // Then only the authorized API response supplies the order navigation.
   await expect(page.getByRole("link", { name: /View details/ })).toHaveAttribute("href", "/en/orders/trusted-order");
-  await expect(page.getByRole("link", { name: /Open checkout/ })).toHaveAttribute("href", "https://pay.zaprite.com/test-checkout");
+  await expect(page.locator('a[href*="test-private-token"]')).toHaveCount(0);
+  await page.context().route("https://pay.zaprite.com/test-checkout*", (route) => route.fulfill({ contentType: "text/html", body: "Fixture" }));
+  const opened = page.context().waitForEvent("page");
+  await page.getByRole("button", { name: /Open checkout/ }).click();
+  const checkoutTab = await opened;
+  await expect(checkoutTab).toHaveURL("https://pay.zaprite.com/test-checkout#test-private-token");
+  await checkoutTab.close();
   await expect(page).toHaveURL(/\/en\/payments\/payment-one/);
 });
 
@@ -187,13 +193,13 @@ for (const mode of ["SANDBOX", "LIVE"] as const) {
     // Given a new authorized payment; the provider page is intercepted locally.
     const payment = { id: "payment-new", orderId: "trusted-order", provider: "ZAPRITE", mode, status: "NEW", amountSats: "100", currency: "BTC", expiresAt: "2030-01-01T00:00:00Z", checkoutUrl: null, paymentRequest: null, review: false, creationUnknown: false, reviewReason: null };
     await page.route("**/api/payments/payment-new/status", (route) => route.fulfill({ json: { data: payment } }));
-    await page.route("**/api/payments/payment-new/invoice", (route) => route.fulfill({ json: { data: { ...payment, status: "PENDING", checkoutUrl: "https://pay.zaprite.com/test-checkout" } } }));
-    await page.route("https://pay.zaprite.com/test-checkout", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Local intercepted checkout</h1>" }));
+    await page.route("**/api/payments/payment-new/invoice", (route) => route.fulfill({ json: { data: { ...payment, status: "PENDING", checkoutUrl: "https://pay.zaprite.com/test-checkout#test-private-token" } } }));
+    await page.route("https://pay.zaprite.com/test-checkout*", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Local intercepted checkout</h1>" }));
     await page.goto("/en/payments/payment-new");
     // When the customer explicitly requests payment.
     await page.getByRole("button", { name: "Pay now", exact: true }).click();
     // Then the same safe UI flow works for sandbox and live projections with no provider network call.
-    await expect(page).toHaveURL("https://pay.zaprite.com/test-checkout");
+    await expect(page).toHaveURL("https://pay.zaprite.com/test-checkout#test-private-token");
     await expect(page.getByRole("heading", { name: "Local intercepted checkout" })).toBeVisible();
   });
 }

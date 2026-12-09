@@ -166,7 +166,7 @@ function zapriteContext(order, payment = {}) {
 const zapriteOrder = {
   id: "od_1", orgId: "org_test", checkoutUrl: "https://pay.zaprite.com/order/od_1",
   status: "PENDING", totalAmount: 1000, currency: "BTC", externalUniqId: "pay_1",
-  expiresAt: "2026-10-01T00:00:00.000Z",
+  expiresAt: "2099-10-01T00:00:00.000Z", paidAt: null, transactions: [],
 };
 
 test("Zaprite order statuses map to payment observations", async () => {
@@ -181,6 +181,19 @@ test("Zaprite order statuses map to payment observations", async () => {
   // ABANDONED is documented on the list filter; parsing it must not throw.
   const abandoned = await readZapriteInvoice(zapriteContext({ ...zapriteOrder, status: "ABANDONED" }));
   assert.equal(abandoned.status, "EXPIRED");
+});
+
+test("Zaprite expires only an order closed by the provider with no recorded money", async () => {
+  const past = new Date(0).toISOString();
+  const observed = (fields) => readZapriteInvoice(zapriteContext({ ...zapriteOrder, expiresAt: past, ...fields }));
+  assert.equal((await observed({})).status, "EXPIRED");
+  for (const fields of [{ expiresAt: null }, { transactions: undefined }, { paidAt: undefined }]) {
+    assert.equal((await observed(fields)).status, "PENDING");
+  }
+  for (const fields of [{ transactions: [{}] }, { paidAt: past }, { status: "ABANDONED", transactions: [{}] }, { status: "UNDERPAID" }]) {
+    assert.equal((await observed(fields)).status, "REVIEW");
+  }
+  assert.equal((await observed({ status: "PROCESSING" })).status, "PROCESSING");
 });
 
 test("a Zaprite order is refused when it is not ours", async () => {
@@ -207,6 +220,11 @@ test("the amount Zaprite will charge must equal the amount quoted", async () => 
   const bound = await bindZapriteInvoice(zapriteContext(zapriteOrder), zapriteOrder);
   assert.equal(bound.externalId, "od_1");
   assert.equal(bound.checkoutUrl, "https://pay.zaprite.com/order/od_1");
+  const tokenized = { ...zapriteOrder, checkoutUrl: "https://pay.zaprite.com/order/od_1#test-access-token" };
+  assert.equal((await bindZapriteInvoice(zapriteContext(tokenized), tokenized)).checkoutUrl, tokenized.checkoutUrl);
+  for (const checkoutUrl of ["http://pay.zaprite.com/#test", "https://user@pay.zaprite.com/#test", "https://pay.zaprite.com:8080/#test", "https://pay.zaprite.com.example.org/#test"]) {
+    await assert.rejects(bindZapriteInvoice(zapriteContext(zapriteOrder), { ...zapriteOrder, checkoutUrl }), { code: "UNTRUSTED_PROVIDER_URL" });
+  }
 });
 
 test("the webhook path secret is compared without leaking its length", () => {
@@ -254,6 +272,7 @@ test("cart to paid order holds then consumes stock", async () => {
   const payment = await prisma.payment.findFirstOrThrow({ where: { orderId: created.order.id } });
   assert.equal(payment.mode, "REVIEW");
   assert.equal(payment.provider, "ZAPRITE");
+  assert.ok(Math.abs(payment.expiresAt.getTime() - payment.createdAt.getTime() - 15 * 60_000) < 2000);
   assert.equal(payment.amountSats.toString(), quote.amountSats);
 
   const issued = await ensureInvoice(payment.id);

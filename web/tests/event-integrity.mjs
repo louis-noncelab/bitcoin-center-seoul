@@ -15,6 +15,8 @@ test("free event registration immediately confirms a seat without a payment", as
   assert.equal(order.status, "PAID");
   assert.equal(order.payments.length, 0);
   assert.equal(order.holdExpiresAt, null);
+  const letters = await prisma.emailOutbox.findMany({ where: { orderId: order.id, kind: { startsWith: "order." } }, select: { kind: true } });
+  assert.deepEqual(letters, [{ kind: "order.paid" }]);
   const { confirmationByCode } = await import("../src/server/orders/confirmation.ts");
   assert.equal((await confirmationByCode(order.confirmationCode)).status, "PAID");
   assert.deepEqual(await prisma.productVariant.findUniqueOrThrow({ where: { id: variant.id } }).then(({ stockOnHand, reservedStock }) => ({ stockOnHand, reservedStock })), { stockOnHand: 9, reservedStock: 0 });
@@ -128,6 +130,20 @@ test("sold-out meetup disables registration until cancellation restores a seat",
   await cancelFreeOrder(order.id, { reason: "참가자 요청" }, "review-admin");
   // Then: the public registration link becomes available again.
   assert.equal((await meetupPaymentHrefs([event.id]))[event.id], available);
+});
+
+test("a held last seat reopens after the unpaid Zaprite order expires", async () => {
+  const { event, variant } = await fixture({ ticketPriceKrw: "1000", ticketCapacity: 1 });
+  const { meetupPaymentHrefs } = await import("../src/server/events/tickets.ts");
+  const { soldOutBookingHref } = await import("../src/lib/event-booking.ts");
+  const available = (await meetupPaymentHrefs([event.id]))[event.id];
+  const { order } = await fromQuote(await quoteFor(variant));
+  assert.equal((await meetupPaymentHrefs([event.id]))[event.id], soldOutBookingHref);
+  const issued = await ensureInvoice(order.payments[0].id);
+  await prisma.payment.update({ where: { id: issued.id }, data: { metadata: { ...issued.metadata, reviewScenario: "expired" } } });
+  assert.equal((await reconcilePayment(issued.id)).status, "EXPIRED");
+  assert.equal((await meetupPaymentHrefs([event.id]))[event.id], available);
+  assert.equal((await fromQuote(await quoteFor(variant))).order.status, "PENDING_PAYMENT");
 });
 
 test("paid meetup also closes its registration link when sold out", async () => {

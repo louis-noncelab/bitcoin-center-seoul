@@ -1,0 +1,1 @@
+2-59/5 * * * * root /usr/local/sbin/bcs-host-guard --memory >/dev/null 2>&1

@@ -17,6 +17,7 @@ const { checkoutPolicyVersion } = await import("../src/server/orders/checkout-po
 const { cancelUnpaidOrder } = await import("../src/server/orders/cancel-unpaid.ts");
 const { ensureInvoice, reconcilePayment } = await import("../src/server/payments/index.ts");
 const { applyObservation } = await import("../src/server/payments/state.ts");
+const { runPaymentMaintenancePass } = await import("../src/server/payments/maintenance.ts");
 const { HttpError } = await import("../src/server/http.ts");
 const prefix = `inv-${randomBytes(12).toString("hex")}`;
 const email = `${prefix}@example.invalid`;
@@ -84,6 +85,28 @@ async function expireNew(payment) {
   await prisma.payment.update({ where: { id: payment.id }, data: { expiresAt: new Date(0) } });
   return reconcilePayment(payment.id);
 }
+
+for (const bound of [false, true]) test(`worker recovers ${bound ? "bound" : "unbound"} checkout-link errors and releases an unpaid hold once`, async () => {
+  const code = await coupon();
+  const { order, payment } = await orderWithPayment(code.code);
+  const issued = await ensureInvoice(payment.id);
+  await applyObservation(payment.id, { status: "REVIEW", reason: "UNTRUSTED_PROVIDER_URL" });
+  await prisma.payment.update({ where: { id: payment.id }, data: {
+    externalId: bound ? issued.externalId : null, creationUnknown: !bound,
+    metadata: { ...issued.metadata, reviewScenario: "expired" },
+  } });
+  const before = await stock();
+  await runPaymentMaintenancePass({ afterId: null });
+  assert.equal((await reconcilePayment(payment.id)).status, "EXPIRED");
+  assert.equal(await orderStatus(order), "EXPIRED");
+  assert.equal(await uses(code), 0);
+  const after = await stock();
+  assert.deepEqual([after.stockOnHand, after.reservedStock], [before.stockOnHand, before.reservedStock - 1]);
+  const result = await applyObservation(payment.id, { status: "PAID" });
+  assert.equal(result.status, "REVIEW");
+  assert.ok(result.paidAt);
+  assert.equal((await stock()).reservedStock, after.reservedStock);
+});
 
 for (const status of ["pending", "processing"]) test(`paid settles once when a ${status} webhook used the same order key`, async () => {
   // Given: the production webhook key has already observed an earlier state.

@@ -93,7 +93,12 @@ test("manual payment schema requires a reason and a version", () => {
 test("concurrent identical manual paid requests settle once and audit once", async () => {
   const { order, payment } = await orderWithPayment();
   const before = await stock();
+  assert.equal(await prisma.emailOutbox.count({ where: { orderId: order.id, kind: { startsWith: "order." } } }), 0);
   const results = await Promise.all([manual(order, payment), manual(order, payment)]);
+  const letters = await prisma.emailOutbox.findMany({ where: { orderId: order.id, kind: { startsWith: "order." } } });
+  assert.deepEqual(letters.map(row => row.eventKey), [`order:${order.id}:PAID`]);
+  const { decryptPayload } = await import("../src/server/email/index.ts");
+  assert.match(decryptPayload(letters[0].encryptedPayload).text, /orders\/confirm\//);
   assert.deepEqual(results.map(({ status }) => status), ["PAID", "PAID"]);
   const after = await stock();
   assert.deepEqual([after.stockOnHand, after.reservedStock], [before.stockOnHand - 1, before.reservedStock - 1]);
@@ -110,6 +115,7 @@ test("provider paid and manual paid race cannot double-consume stock", async () 
   const after = await stock();
   assert.deepEqual([after.stockOnHand, after.reservedStock], [before.stockOnHand - 1, before.reservedStock - 1]);
   assert.ok(await auditCount(order) <= 1);
+  assert.equal(await prisma.emailOutbox.count({ where: { orderId: order.id, kind: "order.paid" } }), 1);
 });
 for (const first of ["manual", "provider"]) test(`paid/cancel serialization preserves money and stock when ${first} wins`, async () => {
   const { order, payment } = await orderWithPayment();
@@ -284,4 +290,53 @@ test("maintenance detects late payment on a manually cancelled issued invoice wi
   const after = await stock();
   assert.deepEqual([after.stockOnHand, after.reservedStock], [before.stockOnHand, before.reservedStock]);
   assert.equal(await auditCount(order), 1);
+});
+test("manual expiry of an unissued order releases stock and coupon once and records the operator", async () => {
+  const code = await coupon();
+  const { order, payment } = await orderWithPayment(code.code);
+  const before = await stock();
+  const expire = () => manual(order, payment, "EXPIRED", "고객이 결제 시작 전 신청을 포기함");
+  const results = await Promise.all([expire(), expire()]);
+  assert.ok(results.every(result => result.status === "EXPIRED" && result.holdExpiresAt === null));
+  assert.equal((await reload(payment)).status, "EXPIRED");
+  assert.equal(await uses(code), 0);
+  assert.equal((await stock()).reservedStock, before.reservedStock - 1);
+  assert.equal((await stock()).stockOnHand, before.stockOnHand);
+  assert.equal(await auditCount(order), 1);
+  assert.equal(await prisma.emailOutbox.count({ where: { orderId: order.id, kind: { startsWith: "order." } } }), 0);
+});
+
+test("manual Zaprite expiry verifies the provider and can bind the original missing checkout", async () => {
+  const { order, payment } = await orderWithPayment();
+  const issued = await ensureInvoice(payment.id);
+  const before = await stock();
+  await assert.rejects(manual(order, issued, "EXPIRED"), { code: "PAYMENT_EXPIRY_UNCONFIRMED" });
+  await applyObservation(payment.id, { status: "REVIEW", reason: "UNTRUSTED_PROVIDER_URL" });
+  const unknown = await prisma.payment.update({ where: { id: payment.id }, data: {
+    creationUnknown: true, externalId: null, metadata: { ...issued.metadata, reviewScenario: "outage" },
+  } });
+  await assert.rejects(manual(order, unknown, "EXPIRED"), { code: "PAYMENT_EXPIRY_UNCONFIRMED" });
+  assert.equal((await stock()).reservedStock, before.reservedStock);
+  const closed = await prisma.payment.update({ where: { id: payment.id }, data: { metadata: { ...issued.metadata, reviewScenario: "expired" } } });
+  assert.equal((await manual(order, closed, "EXPIRED")).status, "EXPIRED");
+  const saved = await reload(payment);
+  assert.equal(saved.externalId, issued.externalId);
+  assert.equal(saved.creationUnknown, false);
+  assert.equal((await stock()).reservedStock, before.reservedStock - 1);
+  await prisma.payment.update({ where: { id: payment.id }, data: { metadata: { ...issued.metadata, reviewScenario: "paid" } } });
+  assert.equal((await reconcilePayment(payment.id)).status, "REVIEW");
+  assert.equal((await stock()).stockOnHand, before.stockOnHand);
+});
+
+test("an earlier partial payment keeps the hold even if a later provider response looks empty", async () => {
+  const { order, payment } = await orderWithPayment();
+  const issued = await ensureInvoice(payment.id);
+  await applyObservation(payment.id, { status: "REVIEW", reason: "UNDERPAYMENT" });
+  await applyObservation(payment.id, { status: "REVIEW", reason: "UNTRUSTED_PROVIDER_URL" });
+  await prisma.payment.update({ where: { id: payment.id }, data: { metadata: { ...issued.metadata, reviewScenario: "expired" } } });
+  const observed = await reconcilePayment(payment.id);
+  assert.equal(observed.status, "REVIEW");
+  await assert.rejects(manual(order, observed, "EXPIRED"), { code: "PAYMENT_EXPIRY_UNCONFIRMED" });
+  assert.ok((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).holdExpiresAt);
+  assert.equal(await prisma.emailOutbox.count({ where: { orderId: order.id, kind: { startsWith: "order." } } }), 0);
 });

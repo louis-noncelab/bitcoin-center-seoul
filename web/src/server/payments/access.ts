@@ -15,7 +15,8 @@ export function publicPayment(payment: Payment, confirmationCode: string | null 
   return {
     id: payment.id, orderId: payment.orderId, provider: payment.provider, mode: payment.mode, status: payment.status,
     amountSats: payment.amountSats.toString(), currency: payment.currency, expiresAt: payment.expiresAt,
-    checkoutUrl: payment.checkoutUrl, paymentRequest: payment.paymentRequest, confirmationCode,
+    checkoutUrl: payment.status === "PENDING" && !payment.creationUnknown && payment.expiresAt.getTime() > Date.now() ? payment.checkoutUrl : null,
+    paymentRequest: payment.paymentRequest, confirmationCode,
     review: payment.mode === "REVIEW", creationUnknown: payment.creationUnknown, reviewReason: payment.reviewReason,
   };
 }

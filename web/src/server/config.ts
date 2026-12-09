@@ -30,7 +30,7 @@ const environment = z.object({
   TRUST_PROXY: booleanText,
   REVIEW_KRW_PER_BTC: z.string().regex(/^[1-9]\d*(\.\d{1,10})?$/).optional(),
   QUOTE_TTL_MINUTES: z.coerce.number().int().min(1).max(60).default(10),
-  PAYMENT_PENDING_TTL_MINUTES: z.coerce.number().int().min(5).max(1440).default(30),
+  PAYMENT_PENDING_TTL_MINUTES: z.coerce.number().int().min(5).max(1440).default(15),
 });
 
 export class ServerConfigError extends Error {

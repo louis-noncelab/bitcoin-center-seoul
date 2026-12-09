@@ -1,10 +1,8 @@
 import { z } from "zod";
-import { prisma } from "@/server/db";
 import { getServerConfig } from "@/server/config";
-import { openString } from "@/server/privacy";
 import { metadataSchema, PaymentError, type Invoice, type Observation, type ProviderContext } from "./types";
 
-// Contract verified against https://api.zaprite.com/openapi.json on 2026-09-21.
+// Zaprite's order contract: https://api.zaprite.com/openapi.json
 // `amount` and `totalAmount` are denominated in the currency's smallest unit, i.e. satoshis when
 // currency is BTC, so the quoted sat amount is pinned exactly rather than re-derived by Zaprite.
 // ABANDONED is documented on the list filter as a valid order status; treat it as expired instead
@@ -19,6 +17,8 @@ const orderSchema = z.object({
   currency: z.literal("BTC"),
   externalUniqId: z.string().nullable(),
   expiresAt: z.string().datetime().nullable(),
+  paidAt: z.iso.datetime().nullable().optional(),
+  transactions: z.array(z.unknown()).optional(),
 });
 
 function safeSats(amount: bigint): number {
@@ -28,7 +28,8 @@ function safeSats(amount: bigint): number {
 
 export function trustedZapriteCheckout(url: string, apiOrigin: string): string {
   const parsed = URL.canParse(url) ? new URL(url) : null;
-  if (!parsed || parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.hash || (parsed.port && parsed.port !== "443")) {
+  // The checkout fragment carries Zaprite's order access token. Preserve it for the customer.
+  if (!parsed || parsed.protocol !== "https:" || parsed.username || parsed.password || (parsed.port && parsed.port !== "443")) {
     throw new PaymentError("UNTRUSTED_PROVIDER_URL");
   }
   const host = parsed.hostname.toLowerCase();
@@ -48,8 +49,9 @@ function parseOrder(raw: unknown, context: ProviderContext) {
   if (payment.externalId && order.id !== payment.externalId) throw new PaymentError("ZAPRITE_ORDER_MISMATCH");
   const expectedOrg = getServerConfig().zaprite?.orgId;
   // The sandbox organization is shared with another product; never bind another org's order.
-  if (expectedOrg && order.orgId && order.orgId !== expectedOrg) throw new PaymentError("ZAPRITE_ORG_MISMATCH");
-  trustedZapriteCheckout(order.checkoutUrl, receiver.url);
+  if (expectedOrg && order.orgId !== expectedOrg) throw new PaymentError("ZAPRITE_ORG_MISMATCH");
+  if (BigInt(order.totalAmount) !== payment.amountSats) throw new PaymentError("ZAPRITE_AMOUNT_MISMATCH");
+  order.checkoutUrl = trustedZapriteCheckout(order.checkoutUrl, receiver.url);
   return order;
 }
 
@@ -60,16 +62,6 @@ function lookupPath(context: ProviderContext) {
   return `${context.receiver.provider === "ZAPRITE" ? context.receiver.url : ""}/v1/orders/${encodeURIComponent(id)}`;
 }
 
-async function receiptCustomer(orderId: string | null): Promise<{ email: string; name?: string } | null> {
-  if (!orderId) return null;
-  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { customerEmail: true, customerName: true } });
-  if (!order) return null;
-  const email = openString(order.customerEmail).trim();
-  const name = openString(order.customerName).trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
-  return name ? { email, name } : { email };
-}
-
 export async function createZapriteInvoice(context: ProviderContext): Promise<Invoice> {
   const { payment, receiver, transport } = context;
   if (receiver.provider !== "ZAPRITE") throw new PaymentError("PROVIDER_MISMATCH");
@@ -77,7 +69,6 @@ export async function createZapriteInvoice(context: ProviderContext): Promise<In
   const locale = metadataSchema.parse(payment.metadata).locale ?? "ko";
   const resource = payment.orderId ?? payment.bookingId ?? payment.id;
   const checkoutId = receiver.accountId !== "default" ? receiver.accountId : config.zaprite?.checkoutId;
-  const customer = await receiptCustomer(payment.orderId);
   const body: Record<string, unknown> = {
     amount: safeSats(payment.amountSats),
     currency: "BTC",
@@ -86,8 +77,7 @@ export async function createZapriteInvoice(context: ProviderContext): Promise<In
     redirectIfPending: false,
     expiresAt: payment.expiresAt.toISOString(),
     label: "Bitcoin Center Seoul",
-    // Zaprite emails its own payment receipt when this is true and customerData.email is set.
-    sendReceiptToCustomer: Boolean(customer),
+    sendReceiptToCustomer: false,
     // Metadata values must be strings (max 50 pairs, 1000 chars each). Tags keep this product's
     // orders separable inside a shared organization.
     tags: ["bcs"],
@@ -98,7 +88,6 @@ export async function createZapriteInvoice(context: ProviderContext): Promise<In
       resourceId: resource,
     },
   };
-  if (customer) body.customerData = customer;
   if (checkoutId) body.customCheckoutId = checkoutId;
   const raw = await transport({
     url: `${receiver.url}/v1/orders`,
@@ -110,13 +99,11 @@ export async function createZapriteInvoice(context: ProviderContext): Promise<In
 
 export async function bindZapriteInvoice(context: ProviderContext, raw: unknown): Promise<Invoice> {
   const order = parseOrder(raw, context);
-  if (BigInt(order.totalAmount) !== context.payment.amountSats) throw new PaymentError("ZAPRITE_AMOUNT_MISMATCH");
   const expiresAt = order.expiresAt ? new Date(order.expiresAt) : context.payment.expiresAt;
-  const checkout = trustedZapriteCheckout(order.checkoutUrl, context.receiver.provider === "ZAPRITE" ? context.receiver.url : "");
   return {
     externalId: order.id,
     expiresAt,
-    checkoutUrl: context.payment.mode === "REVIEW" ? null : checkout,
+    checkoutUrl: context.payment.mode === "REVIEW" ? null : order.checkoutUrl,
     paymentRequest: null,
     paymentHash: null,
     verifyUrl: null,
@@ -134,22 +121,34 @@ export async function recoverZapriteInvoice(context: ProviderContext): Promise<I
   }
 }
 
-export async function readZapriteInvoice(context: ProviderContext): Promise<Observation> {
-  const { payment, receiver, transport } = context;
-  if (receiver.provider !== "ZAPRITE" || !payment.externalId) throw new PaymentError("INVOICE_INCOMPLETE");
-  const order = parseOrder(await transport({ url: lookupPath(context) }), context);
+export async function readZapriteOrder(context: ProviderContext) {
+  if (context.receiver.provider !== "ZAPRITE") throw new PaymentError("PROVIDER_MISMATCH");
+  return parseOrder(await context.transport({ url: lookupPath(context) }), context);
+}
+
+export function zapriteObservation(order: z.infer<typeof orderSchema>): Observation {
   switch (order.status) {
     case "PENDING":
+    case "ABANDONED":
+      if (order.paidAt || order.transactions?.length) return { status: "REVIEW", reason: "ZAPRITE_PAYMENT_ACTIVITY" };
+      // Unpaid orders can stay PENDING after the provider closes checkout. Partly paid orders remain payable.
+      if (order.paidAt === null && order.transactions?.length === 0
+        && (order.status === "ABANDONED" || (order.expiresAt && Date.parse(order.expiresAt) <= Date.now()))) {
+        return { status: "EXPIRED", reason: "ZAPRITE_EXPIRED_UNPAID" };
+      }
       return { status: "PENDING" };
     case "PROCESSING":
       return { status: "PROCESSING" };
     case "PAID":
     case "COMPLETE":
     case "OVERPAID":
-      return BigInt(order.totalAmount) >= payment.amountSats ? { status: "PAID" } : { status: "REVIEW", reason: "UNDERPAYMENT" };
+      return { status: "PAID" };
     case "UNDERPAID":
       return { status: "REVIEW", reason: "UNDERPAYMENT" };
-    case "ABANDONED":
-      return { status: "EXPIRED" };
   }
+}
+
+export async function readZapriteInvoice(context: ProviderContext): Promise<Observation> {
+  if (!context.payment.externalId) throw new PaymentError("INVOICE_INCOMPLETE");
+  return zapriteObservation(await readZapriteOrder(context));
 }

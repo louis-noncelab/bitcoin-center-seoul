@@ -1,0 +1,6 @@
+[Unit]
+Description=Restart the running Bitcoin Center Seoul web service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl try-restart bitcoin-center-seoul-web.service

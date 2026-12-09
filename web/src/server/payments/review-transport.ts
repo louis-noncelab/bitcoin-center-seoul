@@ -43,18 +43,20 @@ export function reviewTransport(payment: Payment): Transport {
         id,
         orgId: getServerConfig().zaprite?.orgId ?? undefined,
         status: paid ? "PAID" : scenario === "processing" ? "PROCESSING" : "PENDING",
-        checkoutUrl: `https://zaprite.review.invalid/c/${id}`,
+        checkoutUrl: `https://zaprite.review.invalid/c/${id}#test-access-token`,
         totalAmount: scenario === "mismatch" ? amount + 1 : amount,
         currency: "BTC",
         externalUniqId: payment.id,
-        expiresAt: payment.expiresAt.toISOString(),
+        expiresAt: scenario === "expired" ? new Date(0).toISOString() : payment.expiresAt.toISOString(),
+        paidAt: paid ? new Date().toISOString() : null,
+        transactions: paid || scenario === "processing" ? [{ id: "TEST-transaction" }] : [],
       };
       if (input.method === "POST") {
         if (url.pathname !== "/v1/orders") throw new PaymentError("REVIEW_REQUEST_UNSUPPORTED");
         z.object({
           amount: z.literal(amount), currency: z.literal("BTC"), externalUniqId: z.literal(payment.id),
-          redirectIfPending: z.literal(false), sendReceiptToCustomer: z.boolean(),
-          customerData: z.object({ email: z.string(), name: z.string().optional() }).optional(),
+          redirectIfPending: z.literal(false), sendReceiptToCustomer: z.literal(false),
+          customerData: z.never().optional(),
         }).passthrough().parse(JSON.parse(input.body ?? "null"));
         return { ...order, status: "PENDING", totalAmount: amount };
       }

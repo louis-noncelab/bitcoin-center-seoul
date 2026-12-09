@@ -1,0 +1,13 @@
+[Unit]
+Description=Queue a web memory warning for the center operator
+
+[Service]
+Type=oneshot
+User=bcs-web
+Group=bcs-web
+WorkingDirectory=/srv/bitcoin-center-seoul/current/source/web
+Environment=APP_MODE=production APP_ORIGIN=https://bitcoincenterseoul.com TRUST_PROXY=true
+ExecStart=/opt/node-v24.22.1-linux-x64/bin/node --max-old-space-size=64 --env-file=/etc/bitcoin-center-seoul/commerce.env --conditions=react-server --import=tsx scripts/web-memory-alert.ts %i
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077

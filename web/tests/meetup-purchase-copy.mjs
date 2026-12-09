@@ -11,9 +11,9 @@ const contact = { name: "Fixture", email: "fixture@example.invalid", phone: "", 
 const goodsCopy = /상품|배송|반품|포장|재고|\bgoods\b|\bproducts?\b|shipping|delivery|packaging|pickup/i;
 
 for (const locale of ["ko", "en"]) {
-  test(`${locale} meetup reception carries only the accepted event policy`, () => {
+  test(`${locale} meetup confirmation carries only the accepted event policy`, () => {
     const saved = checkoutPolicyEvidence(locale, checkoutPolicyVersion(locale, "meetup"), new Date("2026-10-06T00:00:00Z"), "meetup");
-    const result = buildPaymentLetter(locale, "order.created", { ...order, contractAcceptance: saved }, "https://example.invalid/confirm", "SATS", "https://example.invalid");
+    const result = buildPaymentLetter(locale, { ...order, contractAcceptance: saved }, "https://example.invalid/confirm", "SATS", "https://example.invalid");
     assert.doesNotMatch(result.text, goodsCopy);
     assert.doesNotMatch(result.text, /수령/);
     assert.doesNotMatch(result.html, goodsCopy);

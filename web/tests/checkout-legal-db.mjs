@@ -12,6 +12,8 @@ Object.assign(process.env, {
 const { prisma } = await import("../src/server/db.ts");
 const { makeQuote } = await import("../src/server/orders/quote.ts");
 const { createOrder } = await import("../src/server/orders/create.ts");
+const { fulfillOrder } = await import("../src/server/orders/admin.ts");
+const { ensureInvoice, reconcilePayment } = await import("../src/server/payments/index.ts");
 const { decryptPayload } = await import("../src/server/email/index.ts");
 const { checkoutPolicyVersion } = await import("../src/server/orders/checkout-policy.ts");
 const { purchaseDisclosure, purchaseTerms, purchaseRefunds } = await import("../src/content/meetup-policy.ts");
@@ -36,6 +38,8 @@ before(async () => {
 
 after(async () => {
   if (orderIds.length) await prisma.emailOutbox.deleteMany({ where: { OR: orderIds.map((id) => ({ eventKey: { contains: id } })) } });
+  await prisma.auditLog.deleteMany({ where: { targetId: { in: orderIds }, targetType: "Order" } });
+  await prisma.paymentEvent.deleteMany({ where: { payment: { orderId: { in: orderIds } } } });
   await prisma.payment.deleteMany({ where: { orderId: { in: orderIds } } });
   await prisma.orderItem.deleteMany({ where: { orderId: { in: orderIds } } });
   await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
@@ -76,7 +80,15 @@ test("a fresh order rejects missing or stale acceptance, records exact terms, an
   assert.deepEqual(evidence.refunds, purchaseRefunds("ko", "goods"));
   assert.deepEqual(evidence.business, businessInformation.ko);
   assert.ok(new Date(evidence.acceptedAt).getTime() >= before && new Date(evidence.acceptedAt).getTime() <= Date.now());
-  const letter = await prisma.emailOutbox.findUniqueOrThrow({ where: { eventKey: `order:${first.order.id}:created` } });
+  const customerLetters = { orderId: first.order.id, kind: { startsWith: "order." } };
+  assert.equal(await prisma.emailOutbox.count({ where: customerLetters }), 0);
+  const issued = await ensureInvoice(first.order.payments[0].id);
+  await prisma.payment.update({ where: { id: issued.id }, data: { metadata: { ...issued.metadata, reviewScenario: "paid" } } });
+  await reconcilePayment(issued.id);
+  await reconcilePayment(issued.id);
+  await fulfillOrder(first.order.id, { status: "READY" }, "fixture-admin");
+  assert.equal(await prisma.emailOutbox.count({ where: customerLetters }), 1);
+  const letter = await prisma.emailOutbox.findUniqueOrThrow({ where: { eventKey: `order:${first.order.id}:PAID` } });
   const mail = decryptPayload(letter.encryptedPayload);
   assert.equal(letter.status, "CAPTURED");
   assert.ok(mail.text.includes(evidence.version));

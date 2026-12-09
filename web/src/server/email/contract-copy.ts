@@ -20,8 +20,9 @@ const evidenceSchema = z.object({
 });
 
 export function acceptedContractCopy(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  const evidence = evidenceSchema.parse(value);
+  const parsed = evidenceSchema.safeParse(value);
+  if (!parsed.success) return "";
+  const evidence = parsed.data;
   const ko = evidence.locale === "ko";
   const registration = evidence.kind === "meetup" || evidence.kind === "free_meetup";
   return [

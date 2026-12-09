@@ -42,7 +42,7 @@ console.log(`payment    ${created.id}  provider=${created.provider} mode=${creat
 
 const issued = await ensureInvoice(created.id);
 console.log(`zaprite    order=${issued.externalId}  status=${issued.status}`);
-console.log(`checkout   ${issued.checkoutUrl}`);
+console.log(`checkout   ${issued.checkoutUrl ? new URL(issued.checkoutUrl).origin : "-"}`);
 console.log(`expires    ${issued.expiresAt.toISOString()}`);
 
 if (issued.status === "REVIEW") throw new Error(`Invoice creation failed: ${issued.reviewReason}`);

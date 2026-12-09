@@ -8,8 +8,8 @@ import { decryptPayload, renderEmail } from "@/server/email";
 // One claim per worker, same shape as Saturday Block's queue: SKIP LOCKED so two drains
 // cannot take the same letter, a claim token so a slow worker cannot overwrite a newer claim,
 // and a 15-minute stale window so a crashed process does not hold a letter forever.
-// A letter that was accepted by SMTP and then lost before the row was marked SENT can be
-// sent once more after that window. Three attempts, then FAILED.
+// A payment receipt with an unknown SMTP outcome needs operator verification before another send.
+const receiptDeliveryUnknown = "메일 서버 접수 여부를 확인한 뒤 재발송해 주세요";
 const EMAIL_QUEUE_BATCH = 50;
 const EMAIL_QUEUE_CHUNK = 20;
 export const EMAIL_QUEUE_STALE_MS = 15 * 60 * 1000;
@@ -17,6 +17,7 @@ const EMAIL_QUEUE_ATTEMPTS = 3;
 const EMAIL_QUEUE_BACKOFF_MS = [60_000, 5 * 60_000] as const;
 
 export type OutboundMail = {
+  readonly messageId: string;
   readonly to: string;
   readonly subject: string;
   readonly text: string;
@@ -87,6 +88,7 @@ function fromField(): { readonly from: string; readonly replyTo?: string } {
 async function sendWithSmtp(message: OutboundMail): Promise<void> {
   const sender = fromField();
   await smtpTransport().sendMail({
+    messageId: message.messageId,
     from: sender.from,
     to: message.to,
     subject: message.subject,
@@ -94,6 +96,12 @@ async function sendWithSmtp(message: OutboundMail): Promise<void> {
     ...(message.html ? { html: message.html } : {}),
     ...(sender.replyTo ? { replyTo: sender.replyTo } : {}),
   });
+}
+
+function receiptMayHaveReachedSmtp(reason: unknown): boolean {
+  if (!reason || typeof reason !== "object") return true;
+  if ("responseCode" in reason && typeof reason.responseCode === "number" && reason.responseCode >= 400) return false;
+  return !("code" in reason && ["EDNS", "ENOTFOUND", "ECONNREFUSED", "EAUTH", "ETLS"].includes(String(reason.code)));
 }
 
 function publicError(reason: unknown): string {
@@ -127,7 +135,7 @@ function outbound(row: ClaimedRow): OutboundMail {
   const payload = row.encryptedPayload ? decryptPayload(row.encryptedPayload) : {};
   const rendered = renderEmail(row.kind, row.locale, payload);
   if (!rendered.subject) throw new Error("LETTER_EMPTY");
-  return { to: recipient, subject: rendered.subject, text: rendered.text, html: rendered.html };
+  return { messageId: `<${row.id}@${new URL(getServerConfig().appOrigin).hostname}>`, to: recipient, ...rendered };
 }
 
 export async function processEmailQueue(options?: QueueOptions): Promise<QueuePass> {
@@ -142,16 +150,22 @@ export async function processEmailQueue(options?: QueueOptions): Promise<QueuePa
   const now = new Date();
   const staleBefore = new Date(now.getTime() - EMAIL_QUEUE_STALE_MS);
   const pattern = options?.eventKeyPrefix ? `${options.eventKeyPrefix}%` : null;
+  await prisma.emailOutbox.updateMany({
+    where: { kind: "order.paid", status: "PROCESSING", OR: [{ claimedAt: null }, { claimedAt: { lt: staleBefore } }],
+      ...(options?.eventKeyPrefix ? { eventKey: { startsWith: options.eventKeyPrefix } } : {}) },
+    data: { status: "FAILED", claimedAt: null, claimToken: null, lastError: receiptDeliveryUnknown },
+  });
   const claimed = claimedRows(await prisma.$queryRaw`
     WITH ready AS (
       SELECT id FROM "EmailOutbox"
       WHERE (
           (status = 'PENDING'::"EmailStatus" AND "nextAttemptAt" <= ${now})
           OR (
-            status = 'PROCESSING'::"EmailStatus"
+            status = 'PROCESSING'::"EmailStatus" AND kind <> 'order.paid'
             AND ("claimedAt" IS NULL OR "claimedAt" < ${staleBefore})
           )
         )
+        AND (kind NOT LIKE 'order.%' OR kind = 'order.paid')
         AND attempts < ${EMAIL_QUEUE_ATTEMPTS}
         AND (${pattern}::text IS NULL OR "eventKey" LIKE ${pattern})
       ORDER BY "createdAt" ASC
@@ -188,7 +202,8 @@ export async function processEmailQueue(options?: QueueOptions): Promise<QueuePa
         if (updated.count === 1) sent += 1;
         return;
       }
-      const terminal = row.attempts >= EMAIL_QUEUE_ATTEMPTS - 1;
+      const uncertain = row.kind === "order.paid" && receiptMayHaveReachedSmtp(settled.reason);
+      const terminal = uncertain || row.attempts >= EMAIL_QUEUE_ATTEMPTS - 1;
       const attempts = row.attempts + 1;
       const delay = EMAIL_QUEUE_BACKOFF_MS[Math.min(attempts - 1, EMAIL_QUEUE_BACKOFF_MS.length - 1)] ?? EMAIL_QUEUE_BACKOFF_MS[0];
       const updated = await prisma.emailOutbox.updateMany({
@@ -196,7 +211,7 @@ export async function processEmailQueue(options?: QueueOptions): Promise<QueuePa
         data: {
           status: terminal ? "FAILED" : "PENDING",
           attempts,
-          lastError: publicError(settled.reason),
+          lastError: uncertain ? receiptDeliveryUnknown : publicError(settled.reason),
           nextAttemptAt: terminal ? new Date() : new Date(Date.now() + delay),
           claimedAt: null,
           claimToken: null,

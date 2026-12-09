@@ -5,7 +5,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { prisma } from "@/server/db";
 import { activePaymentProvider } from "@/server/commerce/settings";
 import { getServerConfig, paymentModeOf } from "@/server/config";
-import { enqueueOperatorLetter, enqueuePaymentLetter } from "@/server/email/payment-letter";
+import { enqueueOperatorLetter, enqueuePaidOrderLetter } from "@/server/email/payment-letter";
 import { scheduleEmailDelivery } from "@/server/email/queue";
 import { customerEmailHash, sealString } from "@/server/privacy";
 import { HttpError } from "@/server/http";
@@ -104,14 +104,7 @@ export async function createOrder(request: Request, input: CreateOrder, account:
         },
       });
     }
-    await enqueuePaymentLetter(tx, {
-      eventKey: `order:${id}:${freeRegistration ? "PAID" : "created"}`,
-      to: input.customer.email,
-      locale: input.locale,
-      kind: freeRegistration ? "order.paid" : "order.created",
-      order,
-      url: `${config.appOrigin}/${input.locale}/orders/confirm/${order.confirmationCode}`,
-    });
+    if (freeRegistration) await enqueuePaidOrderLetter(tx, order, input.customer.email);
     const address = input.address;
     await enqueueOperatorLetter(tx, {
       eventKey: `operator:${id}:${freeRegistration ? "PAID" : "created"}`,

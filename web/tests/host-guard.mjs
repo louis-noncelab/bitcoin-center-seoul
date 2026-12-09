@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
@@ -26,12 +26,12 @@ function host({ current, referenced }) {
   return { root, releases, units };
 }
 
-async function guard(env) {
-  const child = spawn("bash", [script], { env: { ...process.env, BCS_DISK_LIMIT: "101", BCS_SITE_URL: "", ...env } });
+async function guard(env, ...args) {
+  const child = spawn("bash", [script, ...args], { env: { ...process.env, BCS_DISK_LIMIT: "101", BCS_SITE_URL: "", ...env } });
   let output = "";
   child.stdout.on("data", (chunk) => { output += chunk; });
   child.stderr.on("data", (chunk) => { output += chunk; });
-  const [status] = await once(child, "exit");
+  const [status] = await once(child, "close");
   return { status, output };
 }
 
@@ -55,7 +55,7 @@ test("prune deletes nothing when current does not resolve to a release", async (
   assert.equal(readdirSync(releases).length, 7);
 });
 
-test("disk and site problems are posted to the configured webhook", async () => {
+test("disk, site and web memory problems are posted to the configured webhook", async () => {
   // Given: a webhook receiver and a site that answers 502.
   const posts = [];
   const server = createServer((request, response) => {
@@ -78,7 +78,30 @@ test("disk and site problems are posted to the configured webhook", async () => 
     assert.equal(posts.length, 2, output);
     assert.match(posts[0].text, /디스크 사용량 \d+%/);
     assert.match(posts[1].text, /사이트 응답 502/);
+    writeFileSync(path.join(root, "systemctl"), '#!/bin/sh\nprintf "%s\\n" "$TEST_METRICS"\n', { mode: 0o755 });
+    const memory = (metrics) => guard({ PATH: `${root}:${process.env.PATH}`, BCS_ROOT: "/unused", BCS_WEBHOOK_FILE: webhook, TEST_METRICS: metrics }, "--memory");
+    assert.equal((await memory("MemoryCurrent=849\nMemoryMax=1000")).status, 0);
+    assert.equal(posts.length, 2);
+    assert.equal((await memory("MemoryMax=2000\nEffectiveMemoryMax=1000\nMemoryCurrent=850")).status, 0);
+    assert.match(posts[2].text, /웹 메모리 사용량 85%/);
+    assert.notEqual((await memory("MemoryCurrent=850\nMemoryMax=infinity")).status, 0);
+    assert.match(posts[3].text, /웹 메모리 사용량 또는 한도/);
+    writeFileSync(path.join(root, "systemctl"), '#!/bin/sh\nif [ "$1" = start ]; then echo "$2"; else printf "%s\\n" "MemoryCurrent=900" "MemoryMax=1000"; fi\n', { mode: 0o755 });
+    const fallback = await guard({ PATH: `${root}:${process.env.PATH}`, BCS_WEBHOOK_FILE: path.join(root, "absent") }, "--memory");
+    assert.equal(fallback.status, 0);
+    assert.match(fallback.output, /bcs-web-memory-alert@90.service/);
   } finally {
     server.close();
   }
+});
+
+test("the daily Seoul timer restarts only a running web service", () => {
+  const unit = (ext) => readFileSync(path.join(path.dirname(script), `bcs-web-restart.${ext}`), "utf8");
+  const memoryCron = readFileSync(path.join(path.dirname(script), "bcs-web-memory.cron"), "utf8");
+  assert.match(memoryCron, /^2-59\/5 \* \* \* \* root \/usr\/local\/sbin\/bcs-host-guard --memory /m);
+  assert.match(unit("timer"), /^OnCalendar=\*-\*-\* 04:00:00 Asia\/Seoul$/m);
+  assert.match(unit("timer"), /^Persistent=false$/m);
+  assert.deepEqual(unit("service").split("\n").filter(line => line.startsWith("Exec")), [
+    "ExecStart=/usr/bin/systemctl try-restart bitcoin-center-seoul-web.service",
+  ]);
 });

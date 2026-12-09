@@ -11,10 +11,10 @@ const order = {
   createdAt: version, items: [], payments: [{ id: "manual-payment", status: "REVIEW", mode: "LIVE", expiresAt: version, updatedAt: version, paidAt: null, creationUnknown: false }],
 };
 
-async function openOrder(page: Page) {
+async function openOrder(page: Page, record: unknown = order) {
   const { ADMIN_PASSWORD } = await reviewRuntime();
   expect((await page.request.post(`${origin}/api/admin/login`, { headers: { origin }, data: { password: ADMIN_PASSWORD } })).ok()).toBe(true);
-  await page.route(/\/api\/admin\/orders(?:\?.*)?$/, (route) => route.fulfill({ json: { data: { items: [order], total: 1, page: 1, pageSize: 50 } } }));
+  await page.route(/\/api\/admin\/orders(?:\?.*)?$/, (route) => route.fulfill({ json: { data: { items: [record], total: 1, page: 1, pageSize: 50 } } }));
   await page.route("**/api/admin/orders/manual-order/payment", (route) => route.request().method() === "GET"
     ? route.fulfill({ json: { data: [] } }) : route.fallback());
   await page.goto(`${origin}/ko/admin/orders`);
@@ -54,3 +54,22 @@ test("manual payment rejects stale data without losing the operator reason", asy
   await expect(page.getByRole("textbox", { name: "수동 처리 사유", exact: true })).toHaveValue("입금 확인 근거");
   await expect(page.getByRole("button", { name: "최신 내역 불러오기", exact: true })).toBeVisible();
 });
+
+for (const meetup of [false, true]) {
+  test(`manual expiry releases ${meetup ? "meetup seats" : "product stock"} for an unresolved checkout`, async ({ page }) => {
+    const record = { ...order,
+      items: meetup ? [{ id: "ticket", sku: "MEETUP-7", quantity: 1, titleKo: "밋업", titleEn: "Meetup", optionLabelKo: "", optionLabelEn: "", amountSats: "1000" }] : [],
+      payments: [{ ...order.payments[0], provider: "ZAPRITE", creationUnknown: true }],
+    };
+    await openOrder(page, record);
+    const expire = page.getByRole("button", { name: meetup ? "신청 만료 및 좌석 반환" : "주문 만료 및 재고 반환" });
+    await expect(expire).toBeDisabled();
+    await page.getByLabel("수동 처리 사유", { exact: true }).fill("미입금 만료 확인");
+    await page.route("**/api/admin/orders/manual-order/payment", (route) => route.request().method() === "POST"
+      ? route.fulfill({ json: { data: { ...record, status: "EXPIRED", holdExpiresAt: null } } }) : route.fallback());
+    await expire.click();
+    const posted = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/manual-order/payment"));
+    await page.getByRole("dialog").getByRole("button", { name: "만료 확정" }).click();
+    expect((await posted).postDataJSON()).toEqual({ decision: "EXPIRED", paymentId: "manual-payment", expectedPaymentUpdatedAt: version, reason: "미입금 만료 확인" });
+  });
+}

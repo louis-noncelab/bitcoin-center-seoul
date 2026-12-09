@@ -78,6 +78,7 @@ export const adminOrderRecord = z.object({
     id: z.string(),
     status: z.enum(["NEW", "CREATING", "PENDING", "PROCESSING", "PAID", "EXPIRED", "FAILED", "REVIEW"]),
     mode: z.enum(["REVIEW", "SANDBOX", "LIVE"]),
+    provider: z.enum(["LNURL", "ZAPRITE"]).optional(),
     expiresAt: z.string(),
     updatedAt: z.string(), paidAt: z.string().nullable(), creationUnknown: z.boolean(),
   })),

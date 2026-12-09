@@ -1,7 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { openAddress, openString } from "@/server/privacy";
 
-export const orderIncludes = { items: true, payments: { select: { id: true, status: true, mode: true, expiresAt: true, updatedAt: true, paidAt: true, creationUnknown: true } } } as const;
+export const orderIncludes = { items: true, payments: { select: { id: true, provider: true, status: true, mode: true, expiresAt: true, updatedAt: true, paidAt: true, creationUnknown: true } } } as const;
 export type OrderDetails = Prisma.OrderGetPayload<{ include: typeof orderIncludes }>;
 export function orderView(order: OrderDetails) {
   return {

@@ -48,6 +48,6 @@ export function PaymentInvoice({ invoice, checkoutUrl, locale }: { readonly invo
         </SlideRegion>
       </div>
     </>}
-    {checkoutUrl && /^https:\/\//.test(checkoutUrl) && <ActionLink href={checkoutUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="icon" aria-hidden="true" />{ko ? "결제 화면 열기" : "Open checkout"}<span className="sr-only">{ko ? " (새 창)" : " (new window)"}</span></ActionLink>}
+    {checkoutUrl && /^https:\/\//.test(checkoutUrl) && <Button onClick={() => window.open(checkoutUrl, "_blank", "noopener,noreferrer")}><ExternalLink className="icon" aria-hidden="true" />{ko ? "결제 화면 열기" : "Open checkout"}<span className="sr-only">{ko ? " (새 창)" : " (new window)"}</span></Button>}
   </div>;
 }

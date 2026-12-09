@@ -54,6 +54,7 @@ test("claims due mail, retries with a pause, and reports what the mail server ac
   const captured = await letter("cap", "CAPTURED");
   const later = await letter("later", "PENDING", { nextAttemptAt: new Date(Date.now() + 60 * 60_000) });
   const stale = await letter("stale", "PROCESSING", {
+    kind: "operator.paid",
     claimedAt: new Date(Date.now() - 16 * 60_000),
     claimToken: "old-token",
     attempts: 0,
@@ -66,7 +67,7 @@ test("claims due mail, retries with a pause, and reports what the mail server ac
     eventKeyPrefix: prefix,
     send: async (message) => {
       sentTo.push(message.to);
-      if (message.to.startsWith("fail@")) throw new Error("mailbox fail@example.com refused");
+      if (message.to.startsWith("fail@")) throw Object.assign(new Error("mailbox fail@example.com refused"), { responseCode: 451 });
       if (message.to.startsWith("stolen@")) {
         await prisma.emailOutbox.update({ where: { id: stolen.id }, data: { claimToken: "other-worker" } });
       }
@@ -107,9 +108,9 @@ test("claims due mail, retries with a pause, and reports what the mail server ac
   assert.equal(idle.claimed, 0);
 
   await prisma.emailOutbox.update({ where: { id: failing.id }, data: { nextAttemptAt: new Date(Date.now() - 1000) } });
-  await processEmailQueue({ force: true, eventKeyPrefix: prefix, send: async () => { throw new Error("still down"); } });
+  await processEmailQueue({ force: true, eventKeyPrefix: prefix, send: async () => { throw Object.assign(new Error("still down"), { responseCode: 451 }); } });
   await prisma.emailOutbox.update({ where: { id: failing.id }, data: { nextAttemptAt: new Date(Date.now() - 1000) } });
-  await processEmailQueue({ force: true, eventKeyPrefix: prefix, send: async () => { throw new Error("still down"); } });
+  await processEmailQueue({ force: true, eventKeyPrefix: prefix, send: async () => { throw Object.assign(new Error("still down"), { responseCode: 451 }); } });
   const failed = await prisma.emailOutbox.findUniqueOrThrow({ where: { id: failing.id } });
   assert.equal(failed.status, "FAILED");
   assert.equal(failed.attempts, 3);
@@ -136,4 +137,26 @@ test("claims due mail, retries with a pause, and reports what the mail server ac
   await flushEmailDelivery();
   const held = await prisma.emailOutbox.findUniqueOrThrow({ where: { id: hold.id } });
   assert.equal(held.status, "PENDING");
+});
+
+test("obsolete notices and ambiguous payment confirmations are never automatically sent again", async () => {
+  const ownPrefix = `${prefix}-once`;
+  for (const kind of ["order.created", "order.review", "order.cancelled", "order.expired", "order.fulfillment"]) {
+    await letter(`once-${kind}`, "PENDING", { kind });
+  }
+  const stale = await letter("once-stale", "PROCESSING", { claimedAt: new Date(Date.now() - 16 * 60_000) });
+  const uncertain = await letter("once-uncertain", "PENDING");
+  const sentIds = [];
+  const send = async (message) => {
+    sentIds.push(message.messageId);
+    throw Object.assign(new Error("Lost SMTP acknowledgement"), { code: "ETIMEDOUT" });
+  };
+  await processEmailQueue({ force: true, eventKeyPrefix: ownPrefix, send });
+  await processEmailQueue({ force: true, eventKeyPrefix: ownPrefix, send });
+  assert.deepEqual(sentIds, [`<${uncertain.id}@127.0.0.1>`]);
+  for (const id of [stale.id, uncertain.id]) {
+    const row = await prisma.emailOutbox.findUniqueOrThrow({ where: { id } });
+    assert.equal(row.status, "FAILED");
+    assert.match(row.lastError, /접수 여부/);
+  }
 });

@@ -24,6 +24,7 @@ export const orderPaymentHistory = z.array(z.object({
 }));
 
 export const paymentOperationErrors: Readonly<Record<string, string>> = {
+  PAYMENT_EXPIRY_UNCONFIRMED: "제공자에서 미입금 만료를 확인할 수 없습니다 결제 기한과 거래 내역을 확인해 주세요",
   PAYMENT_STALE: "결제 상태가 변경되었습니다 최신 주문을 불러온 뒤 다시 확인해 주세요",
   PAYMENT_IN_FLIGHT: "결제 생성 결과를 확인 중입니다 제공자에서 상태를 확인한 뒤 결제 상태 다시 확인을 눌러 주세요",
   PAYMENT_RECEIVED: "입금되었거나 입금 확인 중입니다 미입금 취소 대신 결제 후 취소를 이용해 주세요",

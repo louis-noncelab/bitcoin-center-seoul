@@ -68,7 +68,7 @@ export async function meetupPaymentHrefs(eventIds: readonly number[]): Promise<R
     return Object.fromEntries(products.flatMap((product) => {
       const eventId = Number(product.slug.slice("meetup-".length));
       const variant = product.variants[0];
-      return variant && eventIds.includes(eventId) ? [[eventId, variant.stockOnHand > 0 ? `/checkout?variant=${variant.id}&quantity=1&kind=meetup` : soldOutBookingHref] as const] : [];
+      return variant && eventIds.includes(eventId) ? [[eventId, variant.stockOnHand > variant.reservedStock ? `/checkout?variant=${variant.id}&quantity=1&kind=meetup` : soldOutBookingHref] as const] : [];
     }));
   } catch {
     // Event pages keep rendering when the shop database is not configured.

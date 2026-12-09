@@ -24,6 +24,20 @@ sudo install -d /etc/systemd/journald.conf.d && printf '[Journal]\nSystemMaxUse=
 sudo systemctl daemon-reload && sudo systemctl restart systemd-journald
 ```
 
+## 웹 재시작과 메모리 경보
+
+웹은 서울 시간 매일 04:00에 재시작합니다. 단일 웹 프로세스가 교체되는 몇 초 동안 요청이 끊길 수 있습니다. 타이머는 실행 중인 웹만 대상으로 하며 점검 중 놓친 실행은 건너뜁니다. 결제와 메일 워커는 각자의 서비스에서 계속 실행됩니다.
+
+메모리 점검은 5분마다 웹 서비스의 메모리 사용량을 systemd 한도와 비교합니다. 기본 경보는 85%로, 512 MiB 한도에서는 약 435 MiB입니다. 한도를 읽지 못한 경우도 경보를 남깁니다. 웹훅이 설정되어 있으면 해당 채널로 알립니다. 웹훅이 없으면 등록된 운영자 메일로 시간당 한 번 경보를 보냅니다. 점검 기록은 `journalctl -t bcs-host-guard`에 남습니다.
+
+```bash
+sudo install -m 644 web/deploy/bcs-web-restart.{service,timer} web/deploy/bcs-web-memory-alert@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo install -m 644 web/deploy/bcs-web-memory.cron /etc/cron.d/bcs-web-memory
+sudo systemctl enable --now bcs-web-restart.timer
+systemctl list-timers --all bcs-web-restart.timer
+```
+
 ## Node.js 보안 패치
 
 2026-10-22 확인 기준으로 24.x의 최신 공식 보안 릴리스는 [24.22.1](https://nodejs.org/en/blog/release/v24.22.1)입니다. `web/.nvmrc`는 이 버전을 고정하고 `web/package.json`과 잠금 파일의 `engines`는 `>=24.22.1 <25`를 요구합니다. nvm은 셸의 실행 파일을 선택하며 `engines`는 설치 시 요구사항이므로, 이 설정을 바꾸는 것만으로 이미 실행 중인 서비스가 업데이트되지는 않습니다. 저장소에 Dockerfile/Compose나 활성 CI는 없고 GitHub Actions는 계속 비활성 상태입니다.
@@ -42,7 +56,7 @@ Node만 패치하는 이 변경에는 DB 마이그레이션이나 데이터 이�
 6. standalone 서버, `public`, `.next/static`과 함께 **워커/백업 스크립트, `src/server`, 생성한 `src/generated/prisma`, `tsconfig.json`, `prisma.config.ts`, `prisma/`, 잠금 파일과 전체 검증 의존성(`tsx`, Prisma CLI 포함)**을 릴리스에 넣습니다. 전체 `web/` 소스와 호환 `node_modules`를 비공개 릴리스 경로에 보관하는 방식이 기준이며 비밀 파일, 로컬 DB, 검토 자료는 제외합니다. 웹은 루프백 단일 프로세스, 결제 워커는 PM2의 별도 단일 프로세스입니다.
 7. `nginx -t`, HTTPS, 두 신뢰 프록시 설정과 `X-BCS-Client-IP`, 관리자 로그인, 로그아웃, 업로드, 비로그인 상품 이미지와 비공개 이미지 차단을 확인합니다. 웹훅 토큰 경로가 access/error 로그에 남지 않는지 등록 전에 확인합니다. 정식 공개 시 `BCS_PUBLIC_INDEXING=true`와 robots.txt, 메타데이터를 확인합니다. 실제 결제나 이메일 발송을 검증에 포함하지 않습니다.
 8. 결제 워커는 첫 실행부터 개인정보 보존기간 정리를 적용합니다. 시작 전에 보호된 환경 파일을 Node `--env-file`로 로드하여 `scripts/privacy-retention.ts`를 **`--apply` 없이** 실행하고 대상 건수, 완료 여부를 기록합니다. 분쟁, 법적 보존 대상의 hold를 검토하고, 예상 밖 후보가 있으면 워커를 시작하지 않습니다. 같은 배치의 DB, 업로드 복구 검증도 먼저 완료합니다.
-9. 실제 서비스의 이메일 모드와 기존 큐 워커를 확인합니다. PM2 템플릿의 `EMAIL_MODE=capture`는 발송하지 않는 검토 기본값입니다. 이미 운영 중인 SMTP 설정은 보존하고, 새 SMTP 전환은 계정 설정, 수신자, 재시도 정책을 검증한 뒤 별도로 적용합니다. 캡처 모드라면 담당자가 저장된 문의를 확인하는 절차를 정하고 SMTP 전달 완료로 안내하지 않습니다. 비밀값과 고객 정보는 출력하지 않습니다.
+9. 실제 서비스의 이메일 모드와 기존 큐 워커를 확인합니다. PM2 템플릿의 `EMAIL_MODE=capture`는 발송하지 않는 검토 기본값입니다. 이미 운영 중인 SMTP 설정은 보존하고, 새 SMTP 전환은 계정 설정, 수신자, 재시도 정책을 검증한 뒤 별도로 적용합니다. 캡처 모드라면 담당자가 저장된 문의를 확인하는 절차를 정하고 SMTP 전달 완료로 안내하지 않습니다. 비밀값과 고객 정보는 출력하지 않습니다. 고객 주문 메일 변경을 적용할 때는 마이그레이션 전에 기존 웹·결제·메일 워커의 새 작업 접수를 중지하고 이미 SMTP로 전송 중인 요청만 마무리합니다. 기존 미발송 접수·확인 중·만료·취소·배송 안내는 발송 제외로 보관합니다.
 10. 승인된 시점에 트래픽과 워커를 전환하고 웹 오류, 워커 마지막 성공/전체 순회 시각, `privacy.maintenance` 결과, 백업 상태를 각각 확인합니다. 기존 systemd 운영 서버는 검증된 unit으로 같은 단일 프로세스 구성을 유지할 수 있습니다. 문제가 생기면 아래 운영 절차대로 웹과 워커를 함께 되돌립니다. DB rollback은 호환성 검토 없이 실행하지 않으며 전환 후 주문, 결제, 업로드는 별도 보존합니다.
 
 ## GTM 빌드 설정

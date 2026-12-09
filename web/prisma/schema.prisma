@@ -108,6 +108,7 @@ enum EmailStatus {
   PROCESSING
   SENT
   FAILED
+  SUPPRESSED
 }
 
 model SiteSetting {

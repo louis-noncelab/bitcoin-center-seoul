@@ -4,11 +4,11 @@ import { buildPaymentLetter } from "../src/server/email/payment-letter.ts";
 import { checkoutPolicyEvidence, checkoutPolicyVersion } from "../src/server/orders/checkout-policy.ts";
 
 const order = {
-  id: "contract-copy-test", status: "PENDING_PAYMENT", amountSats: 1000n,
+  id: "contract-copy-test", status: "PAID", amountSats: 1000n,
   amountKrw: 1500n, confirmationCode: "confirmation", fulfillment: "PICKUP",
   items: [{ titleKo: "책", titleEn: "Book", quantity: 1, sku: "BOOK" }],
 };
-const letter = (input, kind = "order.created") => buildPaymentLetter("ko", kind, input, "https://example.invalid/confirm", "SATS", "https://example.invalid");
+const letter = (input) => buildPaymentLetter("ko", input, "https://example.invalid/confirm", "SATS", "https://example.invalid");
 
 test("customer email carries the saved contract and escapes its HTML", () => {
   const saved = checkoutPolicyEvidence("ko", checkoutPolicyVersion("ko"), new Date("2026-09-23T00:00:00Z"));
@@ -30,6 +30,6 @@ test("legacy order emails do not fabricate a historical acceptance", () => {
   assert.ok(!without.text.includes(checkoutPolicyVersion("ko")));
 });
 
-test("later payment notices do not re-render or validate contract content", () => {
-  assert.deepEqual(letter({ ...order, contractAcceptance: { corrupted: true } }, "order.paid"), letter(order, "order.paid"));
+test("an unreadable legacy snapshot cannot block the payment confirmation", () => {
+  assert.deepEqual(letter({ ...order, contractAcceptance: { corrupted: true } }), letter(order));
 });

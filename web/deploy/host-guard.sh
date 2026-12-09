@@ -1,10 +1,10 @@
 #!/bin/bash
-# Hourly production host guard, installed as /usr/local/sbin/bcs-host-guard (see DEPLOY.md).
+# Production host guard, installed as /usr/local/sbin/bcs-host-guard (see DEPLOY.md).
 # 1. Keeps `current`, releases a systemd unit still names, and the two newest others.
 # 2. Alerts when the disk reaches the limit or the public page stops answering 200.
+# 3. With --memory, checks only the web service's memory budget.
 # ponytail: alerts repeat every run while a problem lasts; add a state file if that gets noisy.
 set -uo pipefail
-root=$(cd "${BCS_ROOT:-/srv/bitcoin-center-seoul}" && pwd -P) || exit 1
 units=${BCS_UNIT_DIR:-/etc/systemd/system}
 webhook_file=${BCS_WEBHOOK_FILE:-/etc/bitcoin-center-seoul/alert-webhook.url}
 limit=${BCS_DISK_LIMIT:-80}
@@ -21,6 +21,36 @@ alert() {
   case "$url" in *discord.com/*|*discordapp.com/*) key=content ;; esac
   curl -fsS -m 15 -H "content-type: application/json" -d "{\"$key\":\"[bitcoincenterseoul.com] $1\"}" "$url" > /dev/null || log "webhook delivery failed"
 }
+
+memory_alert() {
+  if [ -s "$webhook_file" ] && [ -r "$webhook_file" ]; then
+    alert "$2"
+  else
+    log "ALERT: $2"
+    systemctl start "bcs-web-memory-alert@$1.service"
+  fi
+}
+
+if [[ ${1:-} == --memory && $# == 1 ]]; then
+  memory_limit=${BCS_MEMORY_ALERT_PERCENT:-85}
+  if ! [[ $memory_limit =~ ^([1-9][0-9]?|100)$ ]]; then
+    log "BCS_MEMORY_ALERT_PERCENT 범위는 1~100입니다"
+    exit 1
+  fi
+  metrics=$(systemctl show bitcoin-center-seoul-web.service --property=MemoryCurrent,MemoryMax,EffectiveMemoryMax) || metrics=""
+  if ! usage=$(awk -F= '
+    $1 == "MemoryCurrent" && $2 ~ /^[0-9]+$/ { used = $2; measured = 1 }
+    ($1 == "MemoryMax" || $1 == "EffectiveMemoryMax") && $2 ~ /^[0-9]+$/ && $2+0 > 0 && (!max || $2+0 < max) { max = $2+0 }
+    END { if (!measured || !max) exit 1; printf "%d", 100 * used / max }
+  ' <<< "$metrics"); then
+    memory_alert unknown "웹 메모리 사용량 또는 한도를 읽을 수 없습니다"
+    exit 1
+  fi
+  [ "$usage" -lt "$memory_limit" ] || memory_alert "$usage" "웹 메모리 사용량 ${usage}% (기준 ${memory_limit}%)"
+  exit $?
+fi
+if [ "$#" -ne 0 ]; then echo "Usage: bcs-host-guard [--memory]" >&2; exit 2; fi
+root=$(cd "${BCS_ROOT:-/srv/bitcoin-center-seoul}" && pwd -P) || exit 1
 
 prune() {
   local current referenced name dir kept=0

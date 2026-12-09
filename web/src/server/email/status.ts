@@ -5,7 +5,7 @@ import { HttpError } from "@/server/http";
 import { decryptPayload, renderEmail } from "@/server/email";
 import { EMAIL_QUEUE_STALE_MS, scheduleEmailDelivery } from "@/server/email/queue";
 
-export type EmailDeliveryStatus = "CAPTURED" | "PENDING" | "PROCESSING" | "SENT" | "FAILED";
+export type EmailDeliveryStatus = "CAPTURED" | "PENDING" | "PROCESSING" | "SENT" | "FAILED" | "SUPPRESSED";
 
 export type EmailLetter = {
   readonly id: string;
@@ -109,7 +109,7 @@ export async function emailDeliveryReport(): Promise<EmailDeliveryReport> {
     prisma.emailOutbox.findMany({ where: { status: "FAILED" }, orderBy: { createdAt: "desc" }, take: 100, select: letterSelect }),
     prisma.emailOutbox.count(),
   ]);
-  const counts: Record<EmailDeliveryStatus, number> = { CAPTURED: 0, PENDING: 0, PROCESSING: 0, SENT: 0, FAILED: 0 };
+  const counts: Record<EmailDeliveryStatus, number> = { SUPPRESSED: 0, CAPTURED: 0, PENDING: 0, PROCESSING: 0, SENT: 0, FAILED: 0 };
   for (const row of grouped) counts[row.status] = row._count._all;
   const mode = getServerConfig().emailMode;
   return {

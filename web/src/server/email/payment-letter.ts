@@ -9,8 +9,6 @@ import { purchaseKind, ticketEventId } from "@/lib/commerce-kind";
 
 type Locale = "ko" | "en";
 type Unit = "KRW" | "SATS" | "BTC";
-type Kind = "order.created" | "order.paid" | "order.expired" | "order.cancelled" | "order.review";
-
 type Item = { readonly titleKo: string; readonly titleEn: string; readonly quantity: number; readonly sku?: string };
 type OrderMail = {
   readonly contractAcceptance?: unknown;
@@ -23,41 +21,13 @@ type OrderMail = {
   readonly items: readonly Item[];
 };
 
-const copy = {
-  "order.created": {
-    subject: ["주문이 접수되었습니다", "Your order was received"],
-    lead: ["결제를 마치면 주문이 확정됩니다.", "The order is confirmed once payment arrives."],
-    action: ["주문 확인", "View your order"],
-  },
-  "order.paid": {
-    subject: ["결제가 확인되었습니다", "Your payment is confirmed"],
-    lead: ["결제한 금액과 내역입니다.", "Here are your payment and order details."],
-    action: ["결제 확인 열기", "Open confirmation"],
-  },
-  "order.expired": {
-    subject: ["결제 기한이 지났습니다", "The payment window has closed"],
-    lead: ["기한 안에 결제가 확인되지 않아 주문이 만료되었습니다.", "The order expired because payment was not confirmed in time."],
-    action: ["주문 상태 보기", "View order status"],
-  },
-  "order.cancelled": {
-    subject: ["주문이 취소되었습니다", "Your order was cancelled"],
-    lead: ["이 주문은 취소되었습니다. 이미 결제한 금액이 있다면 센터에 문의해 주세요.", "This order was cancelled. Contact the center if a payment was already sent."],
-    action: ["주문 상태 보기", "View order status"],
-  },
-  "order.review": {
-    subject: ["결제 내역을 확인 중입니다", "Your payment is being checked"],
-    lead: ["운영자가 주문과 결제를 확인하고 있습니다. 확인이 끝날 때까지 수령과 배송은 보류됩니다.", "Staff are checking the order and payment. Pickup and shipping wait until that check is finished."],
-    action: ["주문 상태 보기", "View order status"],
-  },
-} as const;
-
 const fulfillment = {
   ko: { PICKUP: "센터 수령", DOMESTIC: "국내 배송", INTERNATIONAL: "해외 배송" },
   en: { PICKUP: "Pickup at the center", DOMESTIC: "Delivery in Korea", INTERNATIONAL: "International shipping" },
 } as const;
 
 const paidLead = {
-  PICKUP: ["결제가 확인되었습니다. 수령 준비가 끝나면 안내해 드립니다. 아래 페이지에서 주문 상태를 확인해 주세요.", "Payment is confirmed. We will let you know when your order is ready for pickup. Check its status on the page below."],
+  PICKUP: ["결제가 확인되었습니다. 아래 주문 페이지에서 수령 준비가 끝났는지 확인해 주세요.", "Payment is confirmed. Check the order page below to see when it is ready for pickup."],
   DOMESTIC: ["결제가 확인되었습니다. 국내 배송을 준비합니다. 아래 페이지에서 주문 상태를 확인해 주세요.", "Payment is confirmed. We will prepare delivery in Korea. Check your order status on the page below."],
   INTERNATIONAL: ["결제가 확인되었습니다. 해외 배송을 준비합니다. 아래 페이지에서 주문 상태를 확인해 주세요.", "Payment is confirmed. We will prepare international shipping. Check your order status on the page below."],
   MEETUP: ["예약 결제가 확인되어 자리가 확정되었습니다. 아래 페이지에서 행사 정보를 확인해 주세요.", "Your reservation payment is confirmed and your seat is secured. Check the event details on the page below."],
@@ -81,34 +51,23 @@ function formatAmount(unit: Unit, amountSats: bigint, amountKrw: bigint | null, 
   return `${new Intl.NumberFormat(language).format(amountSats)} sats`;
 }
 
-const accent = { "order.created": "#76adeb", "order.paid": "#ff7609", "order.expired": "#a32d2b", "order.cancelled": "#848a7f", "order.review": "#32699f" } as const;
-
 type OnlineJoin = { readonly url: string; readonly note: string; readonly noteEn: string };
 
-export function buildPaymentLetter(locale: Locale, kind: Kind, order: OrderMail, url: string, unit: Unit, origin: string, joins: readonly OnlineJoin[] = []) {
+export function buildPaymentLetter(locale: Locale, order: OrderMail, url: string, unit: Unit, origin: string, joins: readonly OnlineJoin[] = []) {
   const ko = locale === "ko";
   const index = ko ? 0 : 1;
   const purchase = purchaseKind(order.items);
   const meetup = purchase !== "goods";
   const meetupOnly = purchase === "meetup";
   const freeRegistration = meetupOnly && order.amountSats === 0n;
-  const text = meetupOnly ? {
-    "order.created": { subject: ["예약이 접수되었습니다", "Your reservation was received"], lead: ["결제를 마치면 자리가 확정됩니다.", "The seat is confirmed once payment arrives."], action: ["예약 확인", "View your reservation"] },
-    "order.paid": { subject: ["예약 결제가 확인되었습니다", "Your reservation payment is confirmed"], lead: paidLead.MEETUP, action: ["예약 확인 열기", "Open confirmation"] },
-    "order.expired": { subject: ["예약 결제 기한이 지났습니다", "The reservation payment window has closed"], lead: ["기한 안에 결제가 확인되지 않아 예약이 만료되었습니다.", "The reservation expired because payment was not confirmed in time."], action: ["예약 상태 보기", "View reservation status"] },
-    "order.cancelled": { subject: ["예약이 취소되었습니다", "Your reservation was cancelled"], lead: ["이 예약은 취소되었습니다. 이미 결제한 금액이 있다면 센터에 문의해 주세요.", "This reservation was cancelled. Contact the center if a payment was already sent."], action: ["예약 상태 보기", "View reservation status"] },
-    "order.review": { subject: ["예약 결제를 확인 중입니다", "Your reservation payment is being checked"], lead: ["운영자가 예약과 결제를 확인하고 있습니다. 확인이 끝날 때까지 자리는 보류됩니다.", "Staff are checking the reservation and payment. The seat stays on hold until that check is finished."], action: ["예약 상태 보기", "View reservation status"] },
-  }[kind] : copy[kind];
-  const freeText = freeRegistration && kind === "order.paid" ? {
-    subject: ["무료 행사 신청이 확정되었습니다", "Your free event registration is confirmed"],
-    lead: ["결제 없이 자리가 확정되었습니다. 아래 페이지에서 행사 정보를 확인해 주세요.", "Your seat is confirmed without payment. Check the event details on the page below."],
-    action: ["신청 확인 열기", "Open registration confirmation"],
-  } as const : null;
-  const subject = (freeText ?? text).subject[index];
-  const lead = freeText ? freeText.lead[index] : kind === "order.paid"
-    ? meetupOnly ? paidLead[joins.length ? "ONLINE_MEETUP" : "MEETUP"][index]
-      : [paidLead[order.fulfillment][index], ...(meetup ? [paidLead[joins.length ? "ONLINE_MEETUP" : "MEETUP"][index]] : [])].join(" ")
-    : text.lead[index];
+  const subject = freeRegistration ? (ko ? "무료 행사 신청이 확정되었습니다" : "Your free event registration is confirmed")
+    : meetupOnly ? (ko ? "예약 결제가 확인되었습니다" : "Your reservation payment is confirmed")
+    : (ko ? "결제가 확인되었습니다" : "Your payment is confirmed");
+  const meetupLead = paidLead[joins.length ? "ONLINE_MEETUP" : "MEETUP"][index];
+  const lead = freeRegistration ? (ko ? "자리가 확정되었습니다. 아래에서 행사 정보를 확인해 주세요." : "Your seat is confirmed. Check the event details below.")
+    : [meetupOnly ? "" : paidLead[order.fulfillment][index], meetup ? meetupLead : ""].filter(Boolean).join(" ");
+  const action = freeRegistration ? (ko ? "신청 확인 열기" : "Open registration confirmation")
+    : (ko ? (meetupOnly ? "예약 확인 열기" : "결제 확인 열기") : "Open confirmation");
   const amount = freeRegistration ? (ko ? "무료" : "Free") : formatAmount(unit, order.amountSats, order.amountKrw, locale);
   const place = meetupOnly ? (joins.length ? (ko ? "온라인 밋업" : "Online meetup") : (ko ? "밋업 참여" : "Meetup attendance")) : fulfillment[locale][order.fulfillment];
   const rows = order.items.map((item) => {
@@ -117,7 +76,7 @@ export function buildPaymentLetter(locale: Locale, kind: Kind, order: OrderMail,
     const quantity = ko ? `${item.quantity}${attendee ? "명" : "개"}` : attendee ? `${item.quantity} attendee${item.quantity === 1 ? "" : "s"}` : `Qty ${item.quantity}`;
     return { title, quantity };
   });
-  const contractCopy = kind === "order.created" ? acceptedContractCopy(order.contractAcceptance) : "";
+  const contractCopy = acceptedContractCopy(order.contractAcceptance);
   const plain = [
     ko ? "비트코인 센터 서울" : "Bitcoin Center Seoul",
     subject,
@@ -135,7 +94,7 @@ export function buildPaymentLetter(locale: Locale, kind: Kind, order: OrderMail,
   const html = `<!DOCTYPE html><html lang="${locale}"><body style="margin:0;background:#fafaf8;color:#20211f;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fafaf8;"><tr><td align="center" style="padding:40px 20px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;">
-<tr><td style="padding:0 0 28px;border-top:4px solid ${accent[kind]};font-family:${font};">
+<tr><td style="padding:0 0 28px;border-top:4px solid #ff7609;font-family:${font};">
 <img src="${escapeHtml(origin)}/brand/bcs-horizontal-color.png" width="168" height="48" alt="${ko ? "비트코인 센터 서울" : "Bitcoin Center Seoul"}" style="display:block;width:168px;height:auto;border:0;">
 </td></tr>
 <tr><td style="font-family:${font};">
@@ -152,7 +111,7 @@ export function buildPaymentLetter(locale: Locale, kind: Kind, order: OrderMail,
 </td></tr>
 <tr><td style="padding:8px 0 0;font-family:${font};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${itemRows}</table></td></tr>
 <tr><td style="padding:28px 0 0;font-family:${font};">
-<a href="${escapeHtml(url)}" style="display:inline-block;background:#e2e6dc;color:#20211f;text-decoration:none;border-radius:8px;padding:14px 22px;font-size:16px;line-height:1.5;font-weight:500;">${escapeHtml((freeText ?? text).action[index])}</a>
+<a href="${escapeHtml(url)}" style="display:inline-block;background:#e2e6dc;color:#20211f;text-decoration:none;border-radius:8px;padding:14px 22px;font-size:16px;line-height:1.5;font-weight:500;">${escapeHtml(action)}</a>
 ${joins.map((join) => `<p style="margin:16px 0 0;"><a href="${escapeHtml(join.url)}" style="display:inline-block;background:#20211f;color:#fafaf8;text-decoration:none;border-radius:8px;padding:14px 22px;font-size:16px;line-height:1.5;font-weight:500;">${ko ? "온라인 참여" : "Join online"}</a></p>${(ko ? join.note : join.noteEn || join.note) ? `<p style="margin:8px 0 0;font-size:15px;line-height:1.6;color:#62675f;">${escapeHtml(ko ? join.note : join.noteEn || join.note)}</p>` : ""}`).join("")}
 </td></tr>
 <tr><td style="padding:28px 0 0;border-top:1px solid #d8dcd3;font-family:${font};">
@@ -264,20 +223,16 @@ export async function enqueueOperatorLetter(tx: Tx, input: { readonly eventKey: 
   });
 }
 
-export async function enqueuePaymentLetter(tx: Tx, input: { readonly eventKey: string; readonly to: string; readonly locale: string; readonly kind: Kind; readonly order: OrderMail; readonly url: string }): Promise<void> {
-  const locale: Locale = input.locale === "en" ? "en" : "ko";
+export async function enqueuePaidOrderLetter(tx: Tx, order: OrderMail & { readonly locale: string }, to: string): Promise<void> {
+  const locale = order.locale === "en" ? "en" : "ko";
   const settings = await getCommerceSettings(tx);
   const origin = getServerConfig().appOrigin;
-  const url = input.url.startsWith(`${origin}/`) ? input.url : `${origin}/${locale}/orders/confirm/${input.order.confirmationCode ?? ""}`;
-  const joins = input.kind === "order.paid" ? await paidOnlineSessions(input.order.items.flatMap((item) => item.sku ? [item.sku] : [])) : [];
-  const rendered = buildPaymentLetter(locale, input.kind, input.order, url, settings.productDisplayUnit, origin, joins);
-  await enqueue(tx, input.eventKey, input.to, locale, input.kind, {
-    id: input.order.id,
-    status: input.order.status,
-    url,
-    amount: formatAmount(settings.productDisplayUnit, input.order.amountSats, input.order.amountKrw, locale),
-    subject: rendered.subject,
-    text: rendered.text,
-    html: rendered.html,
+  const url = order.confirmationCode ? `${origin}/${locale}/orders/confirm/${order.confirmationCode}` : `${origin}/${locale}/orders/${order.id}`;
+  const joins = await paidOnlineSessions(order.items.flatMap((item) => item.sku ? [item.sku] : []));
+  const rendered = buildPaymentLetter(locale, order, url, settings.productDisplayUnit, origin, joins);
+  await enqueue(tx, `order:${order.id}:PAID`, to, locale, "order.paid", {
+    id: order.id, status: "PAID", url,
+    amount: formatAmount(settings.productDisplayUnit, order.amountSats, order.amountKrw, locale),
+    ...rendered,
   });
 }

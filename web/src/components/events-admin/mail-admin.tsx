@@ -15,7 +15,7 @@ const letterSchema = z.object({
   orderId: z.string().nullable(),
   recipient: z.string().nullable(),
   subject: z.string().nullable(),
-  status: z.enum(["CAPTURED", "PENDING", "PROCESSING", "SENT", "FAILED"]),
+  status: z.enum(["CAPTURED", "PENDING", "PROCESSING", "SENT", "FAILED", "SUPPRESSED"]),
   attempts: z.number(),
   stale: z.boolean(),
   createdAt: z.string(),
@@ -29,7 +29,7 @@ const reportSchema = z.object({
   mode: z.enum(["capture", "smtp"]),
   summary: z.string(),
   counts: z.object({
-    CAPTURED: z.number(), PENDING: z.number(), PROCESSING: z.number(), SENT: z.number(), FAILED: z.number(),
+    SUPPRESSED: z.number().default(0), CAPTURED: z.number(), PENDING: z.number(), PROCESSING: z.number(), SENT: z.number(), FAILED: z.number(),
   }),
   staleProcessing: z.number(),
   overduePending: z.number(),
@@ -66,6 +66,7 @@ const kindLabel: Readonly<Record<string, string>> = {
 };
 
 const statusLabel: Readonly<Record<Letter["status"], string>> = {
+  SUPPRESSED: "발송 제외",
   CAPTURED: "기록만 됨",
   PENDING: "발송 대기",
   PROCESSING: "보내는 중",
@@ -208,7 +209,7 @@ export function MailAdmin() {
     {!report && !error && <p role="status">불러오는 중…</p>}
     {report && <>
       <p role="status">{report.summary}</p>
-      <p className="muted">전체 {report.counts.SENT + report.counts.FAILED + report.counts.PENDING + report.counts.PROCESSING + report.counts.CAPTURED}통, 서버 접수 {report.counts.SENT}, 실패 {report.counts.FAILED}, 대기 {report.counts.PENDING}, 보내는 중 {report.counts.PROCESSING}, 기록 {report.counts.CAPTURED}{report.overduePending > 0 ? `, 지금 보낼 차례 ${report.overduePending}` : ""}</p>
+      <p className="muted">전체 {report.counts.SENT + report.counts.FAILED + report.counts.PENDING + report.counts.PROCESSING + report.counts.CAPTURED + report.counts.SUPPRESSED}통, 서버 접수 {report.counts.SENT}, 실패 {report.counts.FAILED}, 대기 {report.counts.PENDING}, 보내는 중 {report.counts.PROCESSING}, 기록 {report.counts.CAPTURED}{report.counts.SUPPRESSED > 0 ? `, 발송 제외 ${report.counts.SUPPRESSED}` : ""}{report.overduePending > 0 ? `, 지금 보낼 차례 ${report.overduePending}` : ""}</p>
       <div className="button-row">
         <Button variant="secondary" disabled={pending} onClick={() => void load()}>상태 다시 확인</Button>
         <Button disabled={pending || !smtp || (report.overduePending === 0 && report.staleProcessing === 0)} onClick={() => void act({ action: "drain" })}>대기 메일 지금 보내기</Button>
