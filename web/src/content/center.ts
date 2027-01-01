@@ -176,7 +176,7 @@ export const centerContent = {
       introduction:
         "서울 마포구 신촌로2안길 30, 2층에 있습니다 홍대입구역 6번 출구에서 도보 3분입니다 운영시간, 입장료와 예약 안내를 확인하세요 대관 중에는 공간을 이용할 수 없습니다",
       firstVisit: [
-        { question: "예약이 필요한가요?", answer: "일반 방문은 예약 없이 오시면 됩니다 강의 및 밋업 참여는 행사별 안내를 확인해주세요" },
+        { question: "예약이 필요한가요?", answer: "일반 방문은 예약 없이 오시면 되고, 강의와 밋업은 행사별 안내를 확인해 주세요" },
         { question: "입장료가 있나요?", answer: "입장료는 3,000 sats입니다" },
         { question: "지갑 체험은 언제 할 수 있나요?", answer: "입장 후 언제든 하드웨어 지갑 체험존을 이용할 수 있습니다" },
       ],
@@ -288,7 +288,7 @@ export const centerContent = {
       introduction:
         "Find opening hours, admission and directions to Bitcoin Center Seoul at 2F, 30 Sinchon-ro 2an-gil, Mapo-gu It is a three-minute walk from Hongik University Station Exit 6 Unavailable during private rentals",
       firstVisit: [
-        { question: "Do I need a reservation?", answer: "No reservation is needed for a regular visit For classes and meetups, check the individual event details" },
+        { question: "Do I need a reservation?", answer: "No reservation is needed for a regular visit, but please check the event details for classes and meetups" },
         { question: "Is there an admission fee?", answer: "Admission is 3,000 sats" },
         { question: "When can I try the wallets?", answer: "You can use the hardware wallet demo area at any time after admission" },
       ],

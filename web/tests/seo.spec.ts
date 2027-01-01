@@ -4,6 +4,8 @@ import { z } from "zod";
 const origin = "https://bitcoincenterseoul.com";
 const sections = ["", "/about", "/programs", "/experience", "/journal", "/visit"] as const;
 const brands = { ko: "비트코인 센터 서울", en: "Bitcoin Center Seoul" } as const;
+const subpages = ["/news", "/reviews", "/experience/wallet", "/notices", "/business-info", "/privacy-policy", "/terms-of-service", "/refund-policy"] as const;
+const listings = ["/collection", "/goods", "/experience/board-game", "/shop"] as const;
 const publicRowsSchema = z.object({ data: z.array(z.object({ id: z.number().int().positive(), slug: z.string().default("") })) });
 
 test.beforeEach(async ({ page, baseURL }) => {
@@ -27,7 +29,7 @@ async function publicDetailPaths(request: APIRequestContext) {
   const highlightRows = publicRowsSchema.parse(await highlights.json()).data;
   const noticeRows = publicRowsSchema.parse(await notices.json()).data;
   const collectionRows = z.object({ data: z.array(z.object({ id: z.number(), slug: z.string(), kind: z.enum(["book", "artwork", "boardgame", "goods"]) })) }).parse(await collection.json()).data;
-  const reviewPaths = [...new Set([...((await reviews.text()).matchAll(/href="\/ko(\/reviews\/[^"?#]+)"/g))].map((match) => match[1]))];
+  const reviewPaths = [...new Set([...((await reviews.text()).matchAll(/href="\/ko(\/reviews\/[^"?#]+)"/g))].map((match) => match[1]!))];
   return [
     ...reviewPaths,
     ...collectionRows.map(({ id, slug, kind }) => `${kind === "boardgame" ? "/experience/board-game" : kind === "goods" ? "/goods" : "/collection"}/${slug || id}`),
@@ -53,6 +55,36 @@ for (const locale of ["ko", "en"] as const) {
     }
   });
 
+  test(`${locale} subpage titles end with the center name in the page language`, async ({ request }) => {
+    const details = await publicDetailPaths(request);
+    const samples = ["/reviews/", "/notices/", "/programs/", "/journal/"].flatMap((prefix) => details.filter((path) => path.startsWith(prefix)).slice(0, 1));
+    for (const path of [...subpages, ...listings, "/guestbook", "/anniversary/2026", ...samples]) {
+      const html = await (await request.get(`/${locale}${path}`)).text();
+      expect(html.match(/<title>([^<]+)<\/title>/)?.[1], path).toMatch(new RegExp(` \\| ${brands[locale]}$`));
+      expect(html, path).toContain(`hrefLang="x-default" href="${origin}/en${path}"`);
+    }
+  });
+
+  test(`${locale} visit answers are visible and match the question data`, async ({ page }) => {
+    await page.goto(`/${locale}/visit`);
+    const visible = await page.locator(".visit-first dl > div, .visit-faq dl > div").evaluateAll((items) => items.map((item) => ({
+      name: item.querySelector("dt")?.textContent, text: item.querySelector("dd")?.textContent,
+    })));
+    expect(visible).toHaveLength(9);
+    const graph = JSON.parse(await page.locator('script[type="application/ld+json"]').innerText())["@graph"];
+    const faq = graph.find((node: { "@type": string }) => node["@type"] === "FAQPage");
+    expect(faq.inLanguage).toBe(locale);
+    expect(faq.mainEntity.map((item: { name: string; acceptedAnswer: { text: string } }) => ({ name: item.name, text: item.acceptedAnswer.text }))).toEqual(visible);
+  });
+
+  test(`${locale} wallet page explains the demo in server HTML without the demo secrets`, async ({ request }) => {
+    const html = await (await request.get(`/${locale}/experience/wallet`)).text();
+    const overview = html.match(/<section class="wallet-overview"[\s\S]*?<\/section>/)?.[0] ?? "";
+    for (const model of ["SeedSigner", "Jade Plus", "Krux", "Keystone 3 Pro", "Coldcard Q", "Coconut Vault"]) expect(overview).toContain(model);
+    expect(overview.match(/<ol>[\s\S]*<\/ol>/)?.[0].match(/<li>/g)).toHaveLength(5);
+    expect(html).not.toMatch(/090103|abandon abandon/);
+  });
+
   test(`${locale} rendered metadata preserves locale URLs and preview exclusion`, async ({ page }) => {
     for (const path of sections) {
       await page.goto(`/${locale}${path}`);
@@ -60,7 +92,7 @@ for (const locale of ["ko", "en"] as const) {
       await expect(page.locator("html")).toHaveAttribute("lang", locale);
       await expect(page.locator("h1")).toHaveCount(1);
       await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `${origin}/${locale}${path}`);
-      for (const [language, routeLocale] of [["ko", "ko"], ["en", "en"], ["x-default", "ko"]]) {
+      for (const [language, routeLocale] of [["ko", "ko"], ["en", "en"], ["x-default", "en"]]) {
         await expect(page.locator(`link[rel="alternate"][hreflang="${language}"]`)).toHaveAttribute("href", `${origin}/${routeLocale}${path}`);
       }
       await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
@@ -89,7 +121,11 @@ for (const locale of ["ko", "en"] as const) {
       "@type": "LocalBusiness",
       "@id": `${origin}/#organization`,
       name: brands[locale],
-      alternateName: brands[locale === "ko" ? "en" : "ko"],
+      alternateName: expect.arrayContaining([brands[locale === "ko" ? "en" : "ko"], "비트코인센터서울"]),
+      foundingDate: "2025-10-21",
+      priceRange: "3,000 sats",
+      parentOrganization: { "@type": "Organization", url: "https://noncelab.com" },
+      geo: { "@type": "GeoCoordinates", latitude: 37.5570564, longitude: 126.9285327 },
       url: origin,
       logo: `${origin}/brand/bcs-horizontal-color.png`,
       description: await page.locator('meta[name="description"]').getAttribute("content"),
@@ -103,7 +139,7 @@ for (const locale of ["ko", "en"] as const) {
     await expect(page.locator("h1")).toHaveText(brands[locale]);
     await page.goto(`/${locale}/visit`);
     const visitData = JSON.parse(await page.locator('script[type="application/ld+json"]').innerText());
-    expect(visitData).toEqual(data);
+    expect(visitData["@graph"].slice(0, 2)).toEqual(data["@graph"]);
   });
 
   test(`${locale} discovery links are readable, aligned and usable on mobile`, async ({ page, request }) => {
@@ -147,16 +183,19 @@ for (const locale of ["ko", "en"] as const) {
   });
 }
 
-test("the sitemap keeps the same Korean fallback for every locale pair", async ({ request }) => {
+test("the sitemap offers English as the fallback and leaves empty listings out", async ({ request }) => {
   const response = await request.get("/sitemap.xml");
   const xml = await response.text();
   const entries = xml.match(/<url>[\s\S]*?<\/url>/g) ?? [];
   const productResponse = await request.get("/api/products");
   const shopPaths = productResponse.status() === 200
-    ? ["/shop", ...z.object({ data: z.array(z.object({ slug: z.string().min(1) })) }).parse(await productResponse.json()).data.map((product) => `/shop/${product.slug}`)]
+    ? z.object({ data: z.array(z.object({ slug: z.string().min(1) })) }).parse(await productResponse.json()).data.map((product) => `/shop/${product.slug}`)
     : [];
   const details = await publicDetailPaths(request);
-  const paths = [...sections, "/news", "/collection", "/goods", "/reviews", "/experience/board-game", "/experience/wallet", "/notices", "/business-info", "/privacy-policy", "/terms-of-service", "/refund-policy", ...shopPaths, ...details];
+  const filled = listings.filter((listing) => [...shopPaths, ...details].some((path) => path.startsWith(`${listing}/`)
+    // The collection page shows board games next to books and art.
+    || (listing === "/collection" && path.startsWith("/experience/board-game/"))));
+  const paths = [...sections, ...subpages, ...filled, ...shopPaths, ...details];
 
   expect(response.status()).toBe(200);
   const locations = entries.map((entry) => entry.match(/<loc>([^<]+)<\/loc>/)![1]!);
@@ -165,6 +204,10 @@ test("the sitemap keeps the same Korean fallback for every locale pair", async (
     expect(locations).toContain(location.replace(/\/(ko|en)(\/|$)/, (_, locale, suffix) => `/${locale === "ko" ? "en" : "ko"}${suffix}`));
   }
   expect(xml).not.toMatch(/<loc>[^<]*\/(?:cart|checkout|orders|payments)(?:\/|<)/);
+  for (const listing of listings) expect(locations.includes(`${origin}/ko${listing}`), listing).toBe(filled.includes(listing));
+  for (const path of ["", "/programs", "/journal", "/notices", "/news"]) {
+    expect(entries.find((value) => value.includes(`<loc>${origin}/ko${path}</loc>`)), path).toContain("<lastmod>");
+  }
   for (const locale of ["ko", "en"]) {
     for (const path of paths) {
       const entry = entries.find((value) => value.includes(`<loc>${origin}/${locale}${path}</loc>`));
@@ -176,9 +219,50 @@ test("the sitemap keeps the same Korean fallback for every locale pair", async (
         expect(Number.isFinite(Date.parse(modified!))).toBe(true);
         expect(Date.parse(modified!)).toBeLessThanOrEqual(Date.now());
       }
-      for (const [language, routeLocale] of [["ko", "ko"], ["en", "en"], ["x-default", "ko"]]) {
+      for (const [language, routeLocale] of [["ko", "ko"], ["en", "en"], ["x-default", "en"]]) {
         expect(entry).toContain(`hreflang="${language}" href="${origin}/${routeLocale}${path}"`);
       }
     }
+  }
+});
+
+test("the news feed is well formed and points at published Korean pages", async ({ page, request }) => {
+  const response = await request.get("/rss.xml");
+  expect(response.status()).toBe(200);
+  expect(response.headers()["content-type"]).toContain("application/rss+xml");
+  const feed = await page.evaluate((xml) => {
+    const document = new DOMParser().parseFromString(xml, "application/xml");
+    return { broken: Boolean(document.querySelector("parsererror")), links: [...document.querySelectorAll("item > link")].map((link) => link.textContent ?? "") };
+  }, await response.text());
+  expect(feed.broken).toBe(false);
+  const details = await publicDetailPaths(request);
+  const published = details.filter((path) => /^\/(?:notices|journal)\//.test(path)).map((path) => `${origin}/ko${path}`);
+  expect(feed.links).toHaveLength(Math.min(50, published.length));
+  for (const link of feed.links) expect(published).toContain(link);
+  await page.goto("/ko/news");
+  await expect(page.locator('link[type="application/rss+xml"]')).toHaveAttribute("href", `${origin}/rss.xml`);
+});
+
+test("llms.txt states the visiting facts and links only to working pages", async ({ request }) => {
+  const response = await request.get("/llms.txt");
+  expect(response.status()).toBe(200);
+  expect(response.headers()["content-type"]).toBe("text/plain; charset=utf-8");
+  const text = await response.text();
+  expect(text).toMatch(/^# Bitcoin Center Seoul \(비트코인 센터 서울\)\n\n> /);
+  for (const fact of ["30 Sinchon-ro 2an-gil", "신촌로2안길 30", "12:00", "20:00", "3,000 sats", "hello@noncelab.com"]) expect(text).toContain(fact);
+  expect(text).not.toMatch(/090103|abandon abandon|[\u2011\u2060]/);
+  const links = [...text.matchAll(/\]\((https:[^)]+)\)/g)].map((match) => match[1]!);
+  expect(links.length).toBeGreaterThanOrEqual(12);
+  for (const link of links) {
+    expect(link.startsWith(`${origin}/`), link).toBe(true);
+    expect((await request.get(link.slice(origin.length))).status(), link).toBe(200);
+  }
+});
+
+test("addresses that crawlers guess lead to the matching page", async ({ request }) => {
+  for (const [from, to] of [["/ko/events", "/ko/programs"], ["/en/events", "/en/programs"], ["/ko/contact", "/ko/visit"], ["/en/contact-us", "/en/visit"]]) {
+    const response = await request.get(from!, { maxRedirects: 0 });
+    expect(response.status(), from).toBe(308);
+    expect(new URL(response.headers().location!, origin).pathname).toBe(to);
   }
 });

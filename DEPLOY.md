@@ -38,6 +38,16 @@ sudo systemctl enable --now bcs-web-restart.timer
 systemctl list-timers --all bcs-web-restart.timer
 ```
 
+## 검색엔진 등록과 변경 알림
+
+네이버 서치어드바이저, Google Search Console, Bing 웹마스터 도구가 주는 소유확인 값을 웹 서비스의 `NAVER_SITE_VERIFICATION`, `GOOGLE_SITE_VERIFICATION`, `BING_SITE_VERIFICATION` 환경변수에 넣고 웹을 재시작하면 모든 공개 페이지에 확인 태그가 들어갑니다. 확인을 마치면 세 곳에 `/sitemap.xml`을 제출하고, 네이버에는 `/rss.xml`도 제출합니다.
+
+하루 한 번 [indexnow.mjs](web/scripts/indexnow.mjs)가 최근에 바뀐 페이지 주소를 [IndexNow](https://www.indexnow.org/documentation)로 Bing과 네이버 등에 알립니다. 결과는 `journalctl -t bcs-indexnow`에 남습니다. 모든 페이지의 제목이나 설명을 바꾼 릴리스 뒤에는 `--all`을 붙여 한 번 더 실행합니다.
+
+```bash
+sudo install -m 644 web/deploy/bcs-indexnow.cron /etc/cron.d/bcs-indexnow
+```
+
 ## Node.js 보안 패치
 
 2026-10-22 확인 기준으로 24.x의 최신 공식 보안 릴리스는 [24.22.1](https://nodejs.org/en/blog/release/v24.22.1)입니다. `web/.nvmrc`는 이 버전을 고정하고 `web/package.json`과 잠금 파일의 `engines`는 `>=24.22.1 <25`를 요구합니다. nvm은 셸의 실행 파일을 선택하며 `engines`는 설치 시 요구사항이므로, 이 설정을 바꾸는 것만으로 이미 실행 중인 서비스가 업데이트되지는 않습니다. 저장소에 Dockerfile/Compose나 활성 CI는 없고 GitHub Actions는 계속 비활성 상태입니다.

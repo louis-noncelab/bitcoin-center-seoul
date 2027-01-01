@@ -1,0 +1,1 @@
+17 5 * * * bcs-web /opt/node-v24.22.1-linux-arm64/bin/node --max-old-space-size=64 /srv/bitcoin-center-seoul/current/source/web/scripts/indexnow.mjs 2>&1 | logger -t bcs-indexnow

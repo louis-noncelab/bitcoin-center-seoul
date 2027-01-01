@@ -13,7 +13,7 @@ import { anniversaryYears } from "@/lib/anniversary";
 import { seoulDate } from "@/lib/center-status";
 import { prisma } from "@/server/db";
 
-type SitemapPath = { readonly path: string; readonly lastModified?: Date | string };
+type SitemapPath = { readonly path: string; readonly lastModified?: Date | string | undefined };
 
 function contentModifiedAt(utc: string): Date {
   // Legacy content DTOs omit the timezone from their UTC timestamps.
@@ -23,7 +23,7 @@ function contentModifiedAt(utc: string): Date {
 async function listedShopPaths(): Promise<SitemapPath[]> {
   try {
     const products = await listProducts();
-    return [{ path: "/shop" }, ...products.map((product) => ({ path: `/shop/${product.slug}`, lastModified: product.updatedAt }))];
+    return products.map((product) => ({ path: `/shop/${product.slug}`, lastModified: product.updatedAt }));
   } catch {
     // A catalog failure must not drop the rest of the sitemap.
     return [];
@@ -53,9 +53,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     "/notices",
     "/news",
     ...anniversaryYears(seoulDate()).map((year) => `/anniversary/${year}`),
-    "/collection",
-    "/goods",
-    "/experience/board-game",
     "/reviews",
     "/business-info",
     "/privacy-policy",
@@ -63,8 +60,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     "/refund-policy",
     ...publicSections.map((section) => `/${section}`),
   ];
-  const paths: SitemapPath[] = [
-    ...staticPaths.map((path) => ({ path })),
+  const details: SitemapPath[] = [
     ...shopPaths,
     ...reviews
       .filter((review) => review.slug && review.description)
@@ -82,6 +78,18 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       (highlight) => ({ path: `/journal/${highlight.slug || highlight.id}`, lastModified: highlightUpdated.get(highlight.id) }),
     ),
   ];
+  // A listing page is as new as its newest entry.
+  const newest = (path: string): Date | undefined => {
+    const shown = { "": ["/programs", "/journal", "/notices"], "/news": ["/journal", "/notices"], "/collection": ["/collection", "/experience/board-game"] }[path] ?? [path];
+    const times = details.flatMap((entry) => entry.lastModified && shown.some((section) => entry.path.startsWith(`${section}/`)) ? [new Date(entry.lastModified).getTime()] : []);
+    return times.length ? new Date(Math.max(...times)) : undefined;
+  };
+  const paths: SitemapPath[] = [
+    ...staticPaths.map((path) => ({ path, lastModified: newest(path) })),
+    // These pages are noindex until something is published on them.
+    ...["/collection", "/goods", "/experience/board-game", "/shop"].map((path) => ({ path, lastModified: newest(path) })).filter((page) => page.lastModified),
+    ...details,
+  ];
   return paths.flatMap(({ path, lastModified }) =>
     routing.locales.map((locale) => ({
       url: `${siteOrigin}/${locale}${path}`,
@@ -90,7 +98,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         languages: {
           ko: `${siteOrigin}/ko${path}`,
           en: `${siteOrigin}/en${path}`,
-          "x-default": `${siteOrigin}/ko${path}`,
+          "x-default": `${siteOrigin}/en${path}`,
         },
       },
     })),

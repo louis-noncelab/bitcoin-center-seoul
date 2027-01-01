@@ -20,7 +20,7 @@ const readItem = cache(async (value: string) => {
 export async function generateMetadata({ params }: Props) {
   const { locale, id } = await params;
   if (!hasLocale(routing.locales, locale)) notFound();
-  return collectionMetadata(locale, "goods", await readItem(id));
+  return collectionMetadata(locale, await readItem(id));
 }
 export default async function GoodsDetailPage({ params }: Props) {
   const { locale, id } = await params;

@@ -9,7 +9,7 @@ import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 import { NewsHeader } from "@/components/site/news-content";
 import { reviewCopy } from "@/content/review-copy";
-import { pageMetadata } from "@/content/site";
+import { subpageMetadata } from "@/content/site";
 import { routing } from "@/i18n/routing";
 import "@/styles/site.css";
 import "@/styles/reviews.css";
@@ -19,14 +19,8 @@ type Props = { readonly params: Promise<{ locale: string }>; readonly searchPara
 export async function generateMetadata({ params }: Props) {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) notFound();
-  const t = reviewCopy[locale];
-  const base = pageMetadata(locale);
-  const title = `${t.title} | Bitcoin Center Seoul`;
-  return { ...base, title, description: t.description,
-    alternates: { canonical: `/${locale}/reviews`, languages: { ko: "/ko/reviews", en: "/en/reviews", "x-default": "/ko/reviews" } },
-    openGraph: { ...base.openGraph, title, description: t.description, url: `/${locale}/reviews` },
-    twitter: { ...base.twitter, title, description: t.description },
-  };
+  const { title, description } = reviewCopy[locale];
+  return subpageMetadata(locale, { path: "/reviews", title, description });
 }
 
 export default async function ReviewsPage({ params, searchParams }: Props) {

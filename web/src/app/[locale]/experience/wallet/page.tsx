@@ -4,8 +4,9 @@ import { hasLocale } from "next-intl";
 import { SiteHeader } from "@/components/site/site-header";
 import { SiteFooter } from "@/components/site/site-footer";
 import { WalletGuide } from "@/components/wallet-guide/wallet-guide";
+import { WalletOverview } from "@/components/wallet-guide/wallet-overview";
 import { ExploreLinks } from "@/components/site/explore-links";
-import { pageMetadata } from "@/content/site";
+import { subpageMetadata } from "@/content/site";
 import { walletCopy } from "@/content/wallet-guide";
 import { Link } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
@@ -18,20 +19,13 @@ type Props = { readonly params: Promise<{ locale: string }> };
 export async function generateMetadata({ params }: Props) {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) notFound();
-  const metadata = pageMetadata(locale, "experience");
-  const title = walletCopy[locale].welcome.title;
-  const description = locale === "ko"
-    ? "서울 홍대입구 비트코인 센터에서 하드웨어 지갑을 체험해 보세요 코코넛 월렛으로 테스트 비트코인을 주고받는 순서를 안내합니다"
-    : "Try hardware wallets at Bitcoin Center Seoul in Hongdae Follow the guide to send and receive test bitcoin with Coconut Wallet Learning Edition";
-  const path = "/experience/wallet";
-  return {
-    ...metadata,
-    title: `${title} | ${metadata.openGraph?.siteName}`,
-    description,
-    alternates: { canonical: `/${locale}${path}`, languages: { ko: `/ko${path}`, en: `/en${path}`, "x-default": `/ko${path}` } },
-    openGraph: { ...metadata.openGraph, title, description, url: `/${locale}${path}` },
-    twitter: { ...metadata.twitter, title, description },
-  };
+  return subpageMetadata(locale, {
+    path: "/experience/wallet",
+    title: locale === "ko" ? "하드웨어 지갑(하드월렛) 체험" : "Hardware wallet demo in Seoul",
+    description: locale === "ko"
+      ? "SeedSigner, Jade Plus, Krux, Keystone 3 Pro, Coldcard Q를 테스트 비트코인으로 써 보는 체험 안내입니다 | 입장 후 언제든 체험 | 홍대입구역 6번 출구 도보 3분"
+      : "Try SeedSigner, Jade Plus, Krux, Keystone 3 Pro and Coldcard Q with test bitcoin in Hongdae, Seoul | Available any time after admission | 3-minute walk from Hongik University Station Exit 6",
+  });
 }
 
 export default async function WalletPage({ params }: Props) {
@@ -49,6 +43,7 @@ export default async function WalletPage({ params }: Props) {
           <h1>{walletCopy[locale].welcome.title}</h1>
         </div>
         <WalletGuide locale={locale} />
+        <WalletOverview locale={locale} />
         <ExploreLinks locale={locale} from="wallet" />
       </main>
       <SiteFooter locale={locale} />

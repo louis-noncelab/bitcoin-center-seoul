@@ -3,13 +3,12 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import { ContentLink } from "@/components/controls/content-link";
-import { pageMetadata } from "@/content/site";
-import { defaultShareImage, shareCardPath, shareImages, type ShareKind } from "@/content/share";
+import { subpageMetadata } from "@/content/site";
+import { shareCardPath, type ShareKind } from "@/content/share";
 import type { Locale } from "@/i18n/routing";
 import { Link } from "@/i18n/navigation";
 import { isPurchasableKind, type CollectionRecord } from "@/lib/collection-contract";
 import { markdownExcerpt } from "@/lib/markdown";
-import { withoutWordJoiners } from "@/lib/text";
 import { SiteHeader } from "./site-header";
 import { SiteFooter } from "./site-footer";
 import { PageMotion } from "./page-motion";
@@ -54,7 +53,7 @@ export const collectionCopy = {
 export const boardGameCopy = {
   ko: {
     title: "보드게임",
-    introduction: "센터에 비치된 보드게임입니다 방문해서 즐길 수 있습니다",
+    introduction: "비트코인 센터 서울에 방문하면 즐길 수 있는 보드게임을 소개합니다",
     empty: "아직 등록된 보드게임이 없습니다",
     view: collectionCopy.ko.view,
     back: "보드게임으로",
@@ -100,46 +99,17 @@ export function collectionText(locale: Locale, record: CollectionRecord) {
 
 export function collectionMetadata(
   locale: Locale,
-  section: CollectionSection,
-  record?: CollectionRecord,
+  record: CollectionRecord,
 ): Metadata {
-  const copy = sectionCopy(locale, record ? recordSection(record) : section);
-  const content = record ? collectionText(locale, record) : copy;
-  const title = withoutWordJoiners(content.title);
-  const description = record
-    ? markdownExcerpt(collectionText(locale, record).description) ||
-      `${title} | ${copy.title}`
-    : copy.introduction;
-  const path = `${sectionPath(record ? recordSection(record) : section)}${record ? `/${record.slug || record.id}` : ""}`;
-  const base = pageMetadata(locale, "experience");
-  const shareKind: ShareKind = record && recordSection(record) === "boardgame" ? "boardgame" : record && recordSection(record) === "goods" ? "goods" : "collection";
-  const imageUrl = record?.images[0] ? shareCardPath(shareKind, record.slug || record.id) : defaultShareImage;
-  return {
-    ...base,
-    title: `${title} | Bitcoin Center Seoul`,
-    description,
-    alternates: {
-      canonical: `/${locale}${path}`,
-      languages: {
-        ko: `/ko${path}`,
-        en: `/en${path}`,
-        "x-default": `/ko${path}`,
-      },
-    },
-    openGraph: {
-      ...base.openGraph,
-      title,
-      description,
-      url: `/${locale}${path}`,
-      images: shareImages(imageUrl, title),
-    },
-    twitter: {
-      ...base.twitter,
-      title,
-      description,
-      images: [imageUrl],
-    },
-  };
+  const section = recordSection(record);
+  const { title, description } = collectionText(locale, record);
+  const shareKind: ShareKind = section === "library" ? "collection" : section;
+  return subpageMetadata(locale, {
+    path: collectionHref(record),
+    title,
+    description: markdownExcerpt(description) || `${title} | ${sectionCopy(locale, section).title}`,
+    image: record.images[0] ? shareCardPath(shareKind, record.slug || record.id) : undefined,
+  });
 }
 
 export function CollectionFrame({

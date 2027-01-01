@@ -6,7 +6,14 @@ import { publicIndexingEnabled } from "@/lib/public-indexing";
 
 export function generateMetadata(): Metadata {
   const enabled = publicIndexingEnabled();
-  return { robots: { index: enabled, follow: enabled } };
+  const { GOOGLE_SITE_VERIFICATION: google, NAVER_SITE_VERIFICATION: naver, BING_SITE_VERIFICATION: bing } = process.env;
+  return {
+    robots: { index: enabled, follow: enabled },
+    verification: {
+      ...(google ? { google } : {}),
+      other: { ...(naver ? { "naver-site-verification": naver } : {}), ...(bing ? { "msvalidate.01": bing } : {}) },
+    },
+  };
 }
 
 export function generateStaticParams() {

@@ -18,7 +18,7 @@ export default function proxy(request: NextRequest) {
 
   if (
     /^\/(?:api|_next|dev-tools|images|brand|fonts|certificate|og)(?:\/|$)/.test(pathname)
-    || /^\/(?:robots\.txt|sitemap\.xml|favicon\.ico|icon\.png|apple-icon\.png)$/.test(pathname)
+    || /^\/(?:robots\.txt|llms\.txt|[0-9a-f]{32}\.txt|sitemap\.xml|rss\.xml|favicon\.ico|icon\.png|apple-icon\.png)$/.test(pathname)
   ) {
     response = NextResponse.next();
   } else {

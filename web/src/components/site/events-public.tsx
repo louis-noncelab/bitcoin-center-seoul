@@ -8,22 +8,12 @@ import { MarkdownContent } from "@/components/site/markdown-content";
 import { ContentTags } from "@/components/site/content-tags";
 import { EventsCalendar } from "@/components/site/events-calendar";
 import { EventBookingLink } from "@/components/site/event-booking-link";
-import { eventListLocation, eventTimeZoneLabel } from "@/lib/event-location";
+import { dateLabel, eventListLocation, eventTimeZoneLabel } from "@/lib/event-location";
 import { seoulDate } from "@/lib/center-status";
 import type { Locale } from "@/i18n/routing";
 
 function text(locale: Locale, korean: string, english: string) {
   return locale === "ko" ? korean : english || korean;
-}
-
-function dateLabel(value: string, locale: Locale, full = false) {
-  if (!value) return "";
-  const parsed = new Date(`${value.replaceAll(".", "-")}T00:00:00+09:00`);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return new Intl.DateTimeFormat(locale === "ko" ? "ko-KR" : "en-GB", {
-    dateStyle: full ? "full" : "long",
-    timeZone: "Asia/Seoul",
-  }).format(parsed);
 }
 
 function externalHref(value: string) {

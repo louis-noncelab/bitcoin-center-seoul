@@ -11,7 +11,8 @@ import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 import { NewsHeader } from "@/components/site/news-content";
 import { centerContent } from "@/content/center";
-import { pageMetadata, publicSections } from "@/content/site";
+import { localeAlternates, pageMetadata, publicSections } from "@/content/site";
+import { visitAnswers } from "@/content/visit-faq";
 import { Link } from "@/i18n/navigation";
 import { routing, type Locale } from "@/i18n/routing";
 import type { EventRecord, HighlightRecord } from "@/lib/events-contract";
@@ -49,15 +50,8 @@ export async function generateMetadata({ params, searchParams }: Props) {
   const metadata = pageMetadata(locale, section);
   if (section !== "journal") return metadata;
   const { page } = await journalPage(locale, (await searchParams).page);
-  const query = page === 1 ? "" : `?page=${page}`;
-  return {
-    ...metadata,
-    alternates: {
-      canonical: `/${locale}/journal${query}`,
-      languages: { ko: `/ko/journal${query}`, en: `/en/journal${query}`, "x-default": `/ko/journal${query}` },
-    },
-    openGraph: { ...metadata.openGraph, url: `/${locale}/journal${query}` },
-  };
+  const path = `/journal${page === 1 ? "" : `?page=${page}`}`;
+  return { ...metadata, alternates: localeAlternates(locale, path), openGraph: { ...metadata.openGraph, url: `/${locale}${path}` } };
 }
 
 export default async function SectionPage({ params, searchParams }: Props) {
@@ -98,7 +92,7 @@ export default async function SectionPage({ params, searchParams }: Props) {
         </div>}
         <SectionContent locale={locale} section={section} events={events} highlights={highlights} today={today} pagination={pagination} paymentHrefs={paymentHrefs} />
         <ExploreLinks locale={locale} from={section} />
-        {section === "visit" && <OrganizationJsonLd locale={locale} />}
+        {section === "visit" && <OrganizationJsonLd locale={locale} answers={visitAnswers(locale)} />}
         <PageMotion pageKey={`${locale}-${section}-${pagination.page}`} />
       </main>
       <SiteFooter locale={locale} />
