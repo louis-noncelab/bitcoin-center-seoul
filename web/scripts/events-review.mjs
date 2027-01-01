@@ -3,7 +3,6 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyPatch } from "./patch-next-image-optimizer.mjs";
 import { createPasswordHash, validPasswordHash } from "../src/server/events/password.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -64,7 +63,6 @@ for (const [name, value] of Object.entries(reviewDefaults)) {
   if (!environment[name]) environment[name] = value;
 }
 if (command !== "test") delete environment.ADMIN_PASSWORD;
-applyPatch();
 let target;
 let serverSnapshot;
 switch (command) {
