@@ -2,6 +2,7 @@ import { ArrowRight, Mail, Phone } from "lucide-react";
 import { MediaFrame } from "@/components/ui/primitives";
 import { centerContent } from "@/content/center";
 import type { PublicSection } from "@/content/site";
+import { visitFaq } from "@/content/visit-faq";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
 import type { EventRecord, HighlightRecord } from "@/lib/events-contract";
@@ -69,7 +70,7 @@ export function VisitDetails({ locale }: { readonly locale: Locale }) {
   const { visit } = centerContent[locale];
   return (
     <div className="visit-layout">
-      <section className="visit-first" aria-labelledby="visit-first-title">
+      <section className="visit-answers visit-first" aria-labelledby="visit-first-title">
         <h2 id="visit-first-title">{locale === "ko" ? "처음 방문하시나요?" : "Your first visit"}</h2>
         <dl>{visit.firstVisit.map(item => <div key={item.question}><dt>{item.question}</dt><dd>{item.answer}</dd></div>)}</dl>
       </section>
@@ -102,6 +103,10 @@ export function VisitDetails({ locale }: { readonly locale: Locale }) {
         </dd>
       </div>
       </dl>
+      <section className="visit-answers visit-faq" aria-labelledby="visit-faq-title">
+        <h2 id="visit-faq-title">{locale === "ko" ? "자주 묻는 질문" : "Frequently asked questions"}</h2>
+        <dl>{visitFaq[locale].map(item => <div key={item.question}><dt>{item.question}</dt><dd>{item.answer}</dd></div>)}</dl>
+      </section>
     </div>
   );
 }

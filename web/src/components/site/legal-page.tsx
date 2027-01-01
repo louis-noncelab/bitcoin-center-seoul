@@ -6,7 +6,7 @@ import { legalDocuments } from "@/content/legal";
 import { purchaseRefunds, purchaseTerms } from "@/content/meetup-policy";
 import type { CheckoutPolicyKind } from "@/lib/commerce-kind";
 import type { LegalKind } from "@/content/legal-types";
-import { pageMetadata } from "@/content/site";
+import { subpageMetadata } from "@/content/site";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
 import "@/styles/legal.css";
@@ -22,30 +22,8 @@ function legalDocument(locale: Locale, kind: LegalKind, purchase?: CheckoutPolic
 }
 
 export function legalMetadata(locale: Locale, kind: LegalKind, purchase?: CheckoutPolicyKind): Metadata {
-  const base = pageMetadata(locale);
-  const document = legalDocument(locale, kind, purchase);
-  const path = `/${kind}`;
-  const title = `${document.title} | Bitcoin Center Seoul`;
-  return {
-    ...base,
-    title,
-    description: document.description,
-    alternates: {
-      canonical: `/${locale}${path}`,
-      languages: {
-        ko: `/ko${path}`,
-        en: `/en${path}`,
-        "x-default": `/ko${path}`,
-      },
-    },
-    openGraph: {
-      ...base.openGraph,
-      title,
-      description: document.description,
-      url: `/${locale}${path}`,
-    },
-    twitter: { ...base.twitter, title, description: document.description },
-  };
+  const { title, description } = legalDocument(locale, kind, purchase);
+  return subpageMetadata(locale, { path: `/${kind}`, title, description });
 }
 
 export function LegalPage({ locale, kind, purchase }: { readonly locale: Locale; readonly kind: LegalKind; readonly purchase?: CheckoutPolicyKind | undefined }) {

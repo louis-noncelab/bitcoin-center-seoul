@@ -5,6 +5,7 @@ import type { Locale } from "@/i18n/routing";
 import type { EventRecord } from "@/lib/events-contract";
 import { markdownExcerpt } from "@/lib/markdown";
 import { withoutWordJoiners } from "@/lib/text";
+import { eventWindow } from "@/server/center-schedule";
 import { btcPrice } from "./product-json-ld";
 
 function absolute(path: string): string {
@@ -17,7 +18,12 @@ function eventStart(date: string, time: string): string {
   return clock ? `${day}T${clock[1]}:${clock[2]}:00+09:00` : day;
 }
 
-export function eventStructuredData(event: EventRecord, locale: Locale) {
+function seoulTime(time: number): string {
+  return `${new Date(time + 9 * 3_600_000).toISOString().slice(0, 19)}+09:00`;
+}
+
+export function eventStructuredData(event: EventRecord, locale: Locale, bookingOpen = !event.registrationClosed) {
+  const window = eventWindow(event);
   const title = withoutWordJoiners(locale === "ko" ? event.title : event.titleEn || event.title);
   const description = markdownExcerpt(locale === "ko" ? event.description : event.descriptionEn || event.description);
   const url = `${siteOrigin}/${locale}/programs/${event.slug || event.id}`;
@@ -38,7 +44,8 @@ export function eventStructuredData(event: EventRecord, locale: Locale) {
         description,
         url,
         image: [card, ...photos.filter((photo) => photo !== card)],
-        startDate: eventStart(event.date, event.time),
+        startDate: window ? seoulTime(window.start) : eventStart(event.date, event.time),
+        ...(window ? { endDate: seoulTime(window.end) } : {}),
         eventAttendanceMode: event.isOnline ? "https://schema.org/OnlineEventAttendanceMode" : "https://schema.org/OfflineEventAttendanceMode",
         eventStatus: "https://schema.org/EventScheduled",
         inLanguage: locale,
@@ -51,7 +58,7 @@ export function eventStructuredData(event: EventRecord, locale: Locale) {
             "@type": "Offer",
             price: event.ticketPriceSats ? btcPrice(event.ticketPriceSats) : event.ticketPriceKrw,
             priceCurrency: event.ticketPriceSats ? "BTC" : "KRW",
-            availability: `https://schema.org/${event.registrationClosed ? "SoldOut" : "InStock"}`,
+            availability: `https://schema.org/${bookingOpen ? "InStock" : "SoldOut"}`,
             url,
           },
         } : {}),
@@ -69,6 +76,6 @@ export function eventStructuredData(event: EventRecord, locale: Locale) {
   return data;
 }
 
-export function EventJsonLd({ locale, event }: { readonly locale: Locale; readonly event: EventRecord }) {
-  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(eventStructuredData(event, locale)).replace(/</g, "\\u003c") }} />;
+export function EventJsonLd({ locale, event, bookingOpen }: { readonly locale: Locale; readonly event: EventRecord; readonly bookingOpen: boolean }) {
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(eventStructuredData(event, locale, bookingOpen)).replace(/</g, "\\u003c") }} />;
 }

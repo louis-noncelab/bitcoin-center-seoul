@@ -3,23 +3,19 @@ import type { ReviewRecord } from "@/lib/reviews-contract";
 import type { Locale } from "@/i18n/routing";
 import { markdownExcerpt } from "@/lib/markdown";
 import { withoutWordJoiners } from "@/lib/text";
-import { defaultShareImage, shareCardPath, shareImages } from "./share";
-import { pageMetadata, siteOrigin } from "./site";
+import { defaultShareImage, shareCardPath } from "./share";
+import { siteOrigin, subpageMetadata } from "./site";
 import { visitReview } from "./visit-reviews";
 
 export function reviewMetadata(record: ReviewRecord, locale: Locale): Metadata {
-  const base = pageMetadata(locale);
   const review = visitReview(record);
-  const title = withoutWordJoiners(review.title[locale]);
-  const description = markdownExcerpt(review.summary[locale]);
-  const path = `/reviews/${record.slug}`;
-  const imageUrl = record.image ? shareCardPath("reviews", record.slug) : defaultShareImage;
-  return {
-    ...base, title: `${title} | Bitcoin Center Seoul`, description,
-    alternates: { canonical: `/${locale}${path}`, languages: { ko: `/ko${path}`, en: `/en${path}`, "x-default": `/ko${path}` } },
-    openGraph: { ...base.openGraph, type: "article", title, description, url: `/${locale}${path}`, images: shareImages(imageUrl, title) },
-    twitter: { ...base.twitter, title, description, images: [imageUrl] },
-  };
+  return subpageMetadata(locale, {
+    path: `/reviews/${record.slug}`,
+    title: review.title[locale],
+    description: markdownExcerpt(review.summary[locale]),
+    image: record.image ? shareCardPath("reviews", record.slug) : undefined,
+    article: true,
+  });
 }
 
 export function reviewStructuredData(record: ReviewRecord, locale: Locale) {

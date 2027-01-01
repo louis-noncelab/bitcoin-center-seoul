@@ -1,22 +1,24 @@
+import { cache } from "react";
 import { CommercePage } from "@/components/commerce/commerce-page";
 import { commerceMetadata, pageLocale } from "@/components/commerce/page-support";
 import { ShopCatalog } from "@/components/commerce/shop-catalog";
 import { listProducts } from "@/server/catalog";
 
 type Props = { readonly params: Promise<{ locale: string }> };
+const readProducts = cache(listProducts);
 export async function generateMetadata({ params }: Props) {
   const locale = pageLocale((await params).locale);
   return commerceMetadata(locale, {
     path: "/shop",
     title: locale === "ko" ? "센터 상점" : "Center shop",
     description: locale === "ko" ? "비트코인으로 결제하는 센터 상점입니다" : "The center shop, paid in bitcoin",
-  });
+  }, { indexed: (await readProducts()).length > 0 });
 }
 
 export default async function ShopPage({ params }: Props) {
   const locale = pageLocale((await params).locale);
   const ko = locale === "ko";
-  const products = await listProducts();
+  const products = await readProducts();
   return <CommercePage
     locale={locale}
     title={ko ? "센터 상점" : "Center shop"}

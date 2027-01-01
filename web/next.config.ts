@@ -22,6 +22,13 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: repositoryRoot,
   },
+  async redirects() {
+    // Search and AI crawlers keep asking for these names.
+    return [
+      { source: "/:locale(ko|en)/events", destination: "/:locale/programs", permanent: true },
+      { source: "/:locale(ko|en)/:page(contact|contact-us)", destination: "/:locale/visit", permanent: true },
+    ];
+  },
   async headers() {
     return [
       {

@@ -164,7 +164,8 @@ test("public metadata, search policy and unknown routes have explicit behavior",
   const detailPaths = await publicDetailPaths(request);
   const sitemapText = await sitemap.text();
   for (const locale of ["ko", "en"]) {
-    for (const pathname of [...pages, ...detailPaths]) expect(sitemapText).toContain(`https://bitcoincenterseoul.com/${locale}${pathname}</loc>`);
+    // An empty goods page stays out of the sitemap; seo.spec.ts checks every listing.
+    for (const pathname of [...pages.filter((path) => path !== "/goods"), ...detailPaths]) expect(sitemapText).toContain(`https://bitcoincenterseoul.com/${locale}${pathname}</loc>`);
   }
   for (const locale of ["ko", "en"]) {
     for (const path of removedPages) {

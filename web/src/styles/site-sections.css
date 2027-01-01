@@ -68,7 +68,7 @@
   .experience-gallery { gap: var(--space-8); }
   .journal-heading { grid-template-columns: minmax(0, 1fr); }
   .journal-heading .section-link { grid-column: 1; grid-row: auto; }
-  .visit-details > div + div { padding-block-start: var(--space-6); border-block-start: var(--border-width) solid var(--line); }
+  .visit-details > div + div, .visit-faq { padding-block-start: var(--space-6); border-block-start: var(--border-width) solid var(--line); }
   .about-gallery-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
 }
 @media (min-width: 1440px) {
@@ -90,14 +90,14 @@
 .program-next h3 { font-size: var(--text-subheading); line-height: var(--leading-heading); text-wrap: pretty; }
 .program-next .section-link { margin-block-start: 0; }
 .program-next:is(:hover, :focus-visible) h3 { text-decoration: underline; text-underline-offset: var(--space-1); }
-.visit-first { grid-column: 1 / -1; }
-.visit-first h2 { margin-block-end: var(--space-5); font-size: var(--text-subheading); }
-.visit-first dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6); margin: 0; }
-.visit-first dt { margin-block-end: var(--space-2); font-weight: var(--weight-medium); }
-.visit-first dd { margin: 0; color: var(--muted); font-size: var(--text-small); }
-@media (max-width: 767px) { .visit-first dl { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); } }
+.visit-answers { grid-column: 1 / -1; }
+.visit-answers h2 { margin-block-end: var(--space-5); font-size: var(--text-subheading); }
+.visit-answers dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6); margin: 0; }
+.visit-answers dt { margin-block-end: var(--space-2); font-weight: var(--weight-medium); }
+.visit-answers dd { margin: 0; color: var(--muted); font-size: var(--text-small); }
+@media (max-width: 767px) { .visit-answers dl { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); } }
 
 @media (min-width: 768px) {
-  .visit-first dl > div { text-align: center; }
-  .visit-first dd { max-inline-size: var(--measure-short); margin-inline: auto; }
+  .visit-answers dl > div { text-align: center; }
+  .visit-answers dd { max-inline-size: var(--measure-short); margin-inline: auto; }
 }

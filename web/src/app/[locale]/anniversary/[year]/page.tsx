@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import { hasLocale } from "next-intl";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
-import { pageMetadata } from "@/content/site";
+import { subpageMetadata } from "@/content/site";
 import { Link } from "@/i18n/navigation";
 import { routing, type Locale } from "@/i18n/routing";
 import { anniversaryHighlights, anniversaryYears, CENTER_OPENED_ON } from "@/lib/anniversary";
@@ -30,20 +30,13 @@ async function archiveParams(params: Props["params"]): Promise<{ locale: Locale;
 export async function generateMetadata({ params }: Props) {
   const { locale, year } = await archiveParams(params);
   const count = year - 2025;
-  const title = locale === "ko" ? `센터 개관 ${count}주년` : `${count} ${count === 1 ? "year" : "years"} since opening`;
-  const description = locale === "ko"
-    ? "비트코인 센터 서울에서 공개한 현장 사진과 다음 모임을 살펴보세요"
-    : "See published photos from Bitcoin Center Seoul and find the next event";
-  const path = `/anniversary/${year}`;
-  const base = pageMetadata(locale);
-  return {
-    ...base,
-    title: `${title} | Bitcoin Center Seoul`,
-    description,
-    alternates: { canonical: `/${locale}${path}`, languages: { ko: `/ko${path}`, en: `/en${path}`, "x-default": `/ko${path}` } },
-    openGraph: { ...base.openGraph, title, description, url: `/${locale}${path}` },
-    twitter: { ...base.twitter, title, description },
-  };
+  return subpageMetadata(locale, {
+    path: `/anniversary/${year}`,
+    title: locale === "ko" ? `센터 개관 ${count}주년` : `${count} ${count === 1 ? "year" : "years"} since opening`,
+    description: locale === "ko"
+      ? "비트코인 센터 서울에서 공개한 현장 사진과 다음 모임을 살펴보세요"
+      : "See published photos from Bitcoin Center Seoul and find the next event",
+  });
 }
 
 export default async function AnniversaryPage({ params }: Props) {

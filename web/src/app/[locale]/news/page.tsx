@@ -5,7 +5,7 @@ import { ArrowRight } from "lucide-react";
 import { SiteHeader } from "@/components/site/site-header";
 import { SiteFooter } from "@/components/site/site-footer";
 import { NewsHeader, NewsList, NewsMedia, newsCopy } from "@/components/site/news-content";
-import { pageMetadata } from "@/content/site";
+import { subpageMetadata } from "@/content/site";
 import { routing } from "@/i18n/routing";
 import { Link } from "@/i18n/navigation";
 import { buildNewsFeed } from "@/lib/news";
@@ -21,12 +21,8 @@ type Props = { readonly params: Promise<{ locale: string }>; readonly searchPara
 export async function generateMetadata({ params }: Props) {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) notFound();
-  const base = pageMetadata(locale), t = newsCopy[locale];
-  return { ...base, title: `${t.title} | Bitcoin Center Seoul`, description: t.intro,
-    alternates: { canonical: `/${locale}/news`, languages: { ko: "/ko/news", en: "/en/news", "x-default": "/ko/news" } },
-    openGraph: { ...base.openGraph, title: t.title, description: t.intro, url: `/${locale}/news` },
-    twitter: { ...base.twitter, title: t.title, description: t.intro },
-  };
+  const t = newsCopy[locale];
+  return subpageMetadata(locale, { path: "/news", title: t.title, description: t.intro });
 }
 
 export default async function NewsPage({ params, searchParams }: Props) {

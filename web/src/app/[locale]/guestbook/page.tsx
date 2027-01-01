@@ -7,11 +7,10 @@ import { SiteHeader } from "@/components/site/site-header";
 import { SiteFooter } from "@/components/site/site-footer";
 import { NewsHeader } from "@/components/site/news-content";
 import { guestbookCopy } from "@/content/guestbook";
-import { pageMetadata } from "@/content/site";
+import { subpageMetadata } from "@/content/site";
 import { Link } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
 import { guestbookHref, guestbookPageNumber } from "@/lib/guestbook-contract";
-import { publicIndexingEnabled } from "@/lib/public-indexing";
 import { guestbookPage } from "@/server/guestbook";
 import "@/styles/site.css";
 
@@ -31,15 +30,9 @@ async function content({ params, searchParams }: Props) {
 export async function generateMetadata(props: Props) {
   const { locale, page, total } = await content(props);
   const t = guestbookCopy[locale];
-  const base = pageMetadata(locale);
-  const title = `${t.title}${page > 1 ? ` (${page})` : ""} | Bitcoin Center Seoul`;
-  const path = guestbookHref(page);
-  return { ...base, title, description: t.description,
-    robots: { index: total > 0 && publicIndexingEnabled(), follow: publicIndexingEnabled() },
-    alternates: { canonical: `/${locale}${path}`, languages: { ko: `/ko${path}`, en: `/en${path}`, "x-default": `/ko${path}` } },
-    openGraph: { ...base.openGraph, title, description: t.description, url: `/${locale}${path}` },
-    twitter: { ...base.twitter, title, description: t.description },
-  };
+  return subpageMetadata(locale, {
+    path: guestbookHref(page), title: `${t.title}${page > 1 ? ` (${page})` : ""}`, description: t.description, listed: total > 0,
+  });
 }
 
 export default async function GuestbookPage(props: Props) {

@@ -12,6 +12,16 @@ export function eventListLocation(event: Pick<EventRecord, "venueType" | "locati
   return locale === "en" && event.locationEn ? event.locationEn : event.location;
 }
 
+export function dateLabel(value: string, locale: Locale, full = false) {
+  if (!value) return "";
+  const parsed = new Date(`${value.replaceAll(".", "-")}T00:00:00+09:00`);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat(locale === "ko" ? "ko-KR" : "en-GB", {
+    dateStyle: full ? "full" : "long",
+    timeZone: "Asia/Seoul",
+  }).format(parsed);
+}
+
 export function eventTimeZoneLabel(locale: Locale): string {
   return locale === "ko" ? "한국 시간 (KST, UTC+9)" : "Korea Standard Time (KST, UTC+9)";
 }
