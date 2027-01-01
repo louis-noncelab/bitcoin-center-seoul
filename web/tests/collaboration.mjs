@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { after, test } from "node:test";
+import { Resolver } from "node:dns/promises";
+import { after, mock, test } from "node:test";
 
 assert.ok(process.env.TEST_DATABASE_URL, "Set TEST_DATABASE_URL to an isolated, migrated local PostgreSQL database");
 Object.assign(process.env, {
@@ -12,6 +13,16 @@ Object.assign(process.env, {
 const { prisma } = await import("../src/server/db.ts");
 const { decryptPayload, renderEmail } = await import("../src/server/email/index.ts");
 const { POST } = await import("../src/app/api/collaboration/route.ts");
+// Answer MX lookups here so the suite never depends on the network.
+const failure = (code) => async () => { throw Object.assign(new Error(code), { code }); };
+const mxAnswers = {
+  "example.com": async () => [{ exchange: "", priority: 0 }],
+  "missing.invalid": failure("ENOTFOUND"),
+  "typo.invalid": failure("ENODATA"),
+  "timeout.invalid": failure("ETIMEOUT"),
+  "broken.invalid": failure("ESERVFAIL"),
+};
+mock.method(Resolver.prototype, "resolveMx", (domain) => (mxAnswers[domain] ?? (async () => [{ exchange: "mx.example.invalid", priority: 10 }]))());
 const ip = "198.51.100.143";
 const key = (value) => createHash("sha256").update(value).digest("hex");
 const bucketKeys = [key("api:collaboration:global:all"), key(`api:collaboration:ip:${key(ip)}`)];
@@ -69,6 +80,27 @@ test("rejects invalid input, absent consent, and cross-origin submission", async
     assert.equal((await request(body)).status, 400);
   }
   assert.equal((await request(valid, { origin: "https://evil.example" })).status, 403);
+});
+
+test("refuses addresses whose domain cannot receive a reply and queues no mail", async () => {
+  for (const domain of ["example.com", "missing.invalid", "typo.invalid"]) {
+    await prisma.rateLimitBucket.deleteMany({ where: { key: { in: bucketKeys } } });
+    const queued = await prisma.emailOutbox.count({ where: { kind: "COLLABORATION" } });
+    const response = await request({ ...valid, email: `test@${domain}` });
+    assert.equal(response.status, 400, domain);
+    assert.equal((await response.json()).error.code, "EMAIL_UNDELIVERABLE", domain);
+    assert.equal(await prisma.emailOutbox.count({ where: { kind: "COLLABORATION" } }), queued, domain);
+  }
+});
+
+test("a DNS outage does not cost a real proposal", async () => {
+  for (const domain of ["timeout.invalid", "broken.invalid"]) {
+    await prisma.rateLimitBucket.deleteMany({ where: { key: { in: bucketKeys } } });
+    const before = new Date();
+    assert.equal((await request({ ...valid, email: `proposal@${domain}` })).status, 201, domain);
+    const row = await prisma.emailOutbox.findFirstOrThrow({ where: { eventKey: { startsWith: "collaboration:" }, createdAt: { gte: before } }, orderBy: { createdAt: "desc" } });
+    createdIds.push(row.id);
+  }
 });
 
 test("bounds attempts per verified source", async () => {

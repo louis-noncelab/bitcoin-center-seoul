@@ -2,6 +2,7 @@ export const apiMessages: Readonly<Record<string, readonly [string, string]>> = 
   MIXED_CHECKOUT: ["밋업 신청과 상품 주문은 각각 진행해 주세요", "Register for events and order goods separately"],
   MEETUP_FULFILLMENT: ["밋업은 수령 처리 대신 행사 체크인을 이용해 주세요", "Use event check-in for meetup registrations"],
   INVALID_INPUT: ["입력한 항목을 확인해 주세요", "Check the information you entered"],
+  EMAIL_UNDELIVERABLE: ["이 이메일 주소로는 답장을 보낼 수 없습니다 주소를 확인해 주세요", "We cannot reply to this email address Check it and try again"],
   AUTH_REQUIRED: ["로그인한 뒤 계속해 주세요", "Sign in to continue"],
   INVALID_SESSION: ["로그인 시간이 만료되었습니다 다시 로그인해 주세요", "Your session has expired Please sign in again"],
   INVALID_ACCOUNT: ["계정 상태를 확인하려면 다시 로그인해 주세요", "Sign in again to check your account"],
